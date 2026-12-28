@@ -12,9 +12,10 @@ struct SearchView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                if let link = YouTubeLink.parse(text) { linkRow(link) }
+                if let link = YouTubeLink.parse(text) { linkRow(link).listRowBackground(Color.clear) }
                 else if text.lowercased().hasPrefix("http"), let entry = ShowEntry(link: text) {
                     NavigationLink(value: ShowRoute.found(entry)) { Label("فتح كبودكاست (RSS)", systemImage: "dot.radiowaves.left.and.right") }
+                        .listRowBackground(Color.clear)
                 } else {
                     let mine = matches
                     if !mine.isEmpty {

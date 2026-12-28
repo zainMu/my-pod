@@ -126,7 +126,12 @@ struct ShowView: View {
                     if !show.author.isEmpty, show.author != show.title { Text(show.author).font(.subheadline).foregroundStyle(.secondary) }
                 }
                 Button { isFollowed ? library.unfollow(show.id) : library.follow(show) } label: {
-                    Label(isFollowed ? "تتابعه" : "متابعة", systemImage: isFollowed ? "checkmark" : "plus").frame(minWidth: 120)
+                    // Not a Label: inside a list its icon takes the tint, which is also the color of the button.
+                    HStack(spacing: 8) {
+                        Image(systemName: isFollowed ? "checkmark" : "plus")
+                        Text(isFollowed ? "تتابعه" : "متابعة")
+                    }
+                    .fontWeight(.semibold).frame(minWidth: 120)
                 }
                 .followStyle(isFollowed).controlSize(.large)
                 .sensoryFeedback(.success, trigger: isFollowed)

@@ -18,6 +18,11 @@ class ScreenTests: XCTestCase {
         add(shot)
     }
 
+    func closePlayer() {
+        app.buttons["closePlayer"].tap()
+        XCTAssert(app.buttons["closePlayer"].waitForNonExistence(timeout: 8), "the player must close")
+    }
+
     func tab(_ name: String) { app.tabBars.buttons[name].firstMatch.tap() }
 }
 
@@ -59,6 +64,8 @@ final class ListeningTests: ScreenTests {
         XCTAssert(app.buttons["cancelSleep"].waitForExistence(timeout: 5)); sleep(1)
         picture("09-sleep-running")
         app.buttons["إغلاق"].firstMatch.tap(); sleep(1)
+
+        closePlayer()
 
         // The Dynamic Island: small first, then open.
         XCUIDevice.shared.press(.home); sleep(3)
@@ -103,7 +110,10 @@ final class YouTubeTests: ScreenTests {
         picture("16-link")
         link.tap(); sleep(14)
         picture("17-video")
-        if app.buttons["closePlayer"].exists { app.buttons["closePlayer"].tap(); sleep(3); picture("18-floating") }
+        closePlayer()
+        sleep(1); picture("18-floating")
+        // An open search hides the other tabs behind the home button.
+        app.buttons["الرئيسية"].firstMatch.tap(); sleep(1)
         tab("يوتيوب"); sleep(2)
         picture("19-youtube")
     }

@@ -28,6 +28,7 @@ struct LibraryView: View {
                     Section("المجلدات") {
                         ForEach(folders.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, id: \.self) { name in
                             NavigationLink(value: FolderRef(name: name, mode: mode)) { FolderRow(name: name, items: folders[name] ?? []) }
+                                .listRowBackground(Color.clear)
                         }
                     }
                 }
@@ -36,18 +37,18 @@ struct LibraryView: View {
                     Section(folders.isEmpty ? "" : "ملفات") {
                         ForEach(loose) { item in
                             ItemRow(item: item) { model.play(item, in: item.mode == .music ? loose : []) }
+                                .listRowBackground(Color.clear)
                                 .swipeActions { Button("حذف", systemImage: "trash", role: .destructive) { model.delete(item) } }
                         }
                     }
                 }
                 if !library.downloads.isEmpty, mode == .podcast {
                     Section("حلقات محمّلة") {
-                        ForEach(library.downloads) { item in ItemRow(item: item) { model.play(item) } }
+                        ForEach(library.downloads) { item in ItemRow(item: item) { model.play(item) }.listRowBackground(Color.clear) }
                     }
                 }
             }
             .listStyle(.plain)
-            .listRowBackground(Color.clear)
             .overlay {
                 if files.isEmpty, mode == .music || library.downloads.isEmpty {
                     ContentUnavailableView {
@@ -134,14 +135,14 @@ private struct FolderView: View {
                     GlassEffectContainer(spacing: 12) {
                         HStack(spacing: 12) {
                             Button { model.play(next(in: items), in: items) } label: {
-                                Label(items.contains(where: \.isStarted) ? "أكمل" : "تشغيل", systemImage: "play.fill").frame(maxWidth: .infinity)
+                                HStack(spacing: 8) { Image(systemName: "play.fill"); Text(items.contains(where: \.isStarted) ? "أكمل" : "تشغيل") }.fontWeight(.semibold).frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.glassProminent)
                             if collection.mode == .music {
                                 Button {
                                     player.setShuffled(true)
                                     items.randomElement().map { model.play($0, in: items) }
-                                } label: { Label("عشوائي", systemImage: "shuffle").frame(maxWidth: .infinity) }
+                                } label: { HStack(spacing: 8) { Image(systemName: "shuffle"); Text("عشوائي") }.fontWeight(.semibold).frame(maxWidth: .infinity) }
                                 .buttonStyle(.glass)
                             }
                         }

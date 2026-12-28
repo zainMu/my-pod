@@ -37,34 +37,39 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: MY-Pod-ipa, path: MY-Pod.ipa }
 
+  # One machine runs all the tests, because macOS machines are scarce and a job that waits 15 minutes for one is dropped.
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { part: unit, only: "-only-testing:MyPodTests" }
-          - { part: listening, only: "-only-testing:MyPodUITests/ListeningTests" }
-          - { part: online, only: "-only-testing:MyPodUITests/OnlineTests" }
-          - { part: youtube, only: "-only-testing:MyPodUITests/YouTubeTests" }
-    name: ${{ matrix.part }}
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - name: Run on iPhone 14 Pro Max
+      - name: Build
+        id: build
         run: |
           set -o pipefail
           RUNTIME=$(xcrun simctl list runtimes -j | python3 -c "import json,sys; print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['isAvailable'] and r['identifier'].split('.')[-1].startswith('iOS-26')][-1])")
           PHONE=$(xcrun simctl create 'MY Pod phone' com.apple.CoreSimulator.SimDeviceType.iPhone-14-Pro-Max "$RUNTIME")
+          echo "TARGET=id=$PHONE" >> "$GITHUB_ENV"
+          # The simulator starts while the app builds.
           xcrun simctl boot "$PHONE"
           xcodebuild build-for-testing -project MyPod.xcodeproj -scheme MyPod -destination "id=$PHONE" -derivedDataPath build $FLAGS 2>&1 \
             | tee build.log | grep -E 'error:|BUILD' || { tail -60 build.log; exit 1; }
-          xcrun simctl bootstatus "$PHONE" -b
-          xcodebuild test-without-building -project MyPod.xcodeproj -scheme MyPod -destination "id=$PHONE" -derivedDataPath build \
-            ${{ matrix.only }} -resultBundlePath Results.xcresult -parallel-testing-enabled NO 2>&1 \
-            | tee test.log | grep -E 'error:|✘|✔|↳|Test Case.*(passed|failed)|Test run|TEST' || { tail -80 test.log; exit 1; }
+          xcrun simctl bootstatus "$PHONE" -b | tail -1
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project MyPod.xcodeproj -scheme MyPod -destination "$TARGET" -derivedDataPath build \
+            -only-testing:MyPodTests -parallel-testing-enabled NO 2>&1 \
+            | tee unit.log | grep -E 'error:|✘|✔|↳|Test run|TEST' || { tail -80 unit.log; exit 1; }
+      - name: Screens
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project MyPod.xcodeproj -scheme MyPod -destination "$TARGET" -derivedDataPath build \
+            -only-testing:MyPodUITests -resultBundlePath Results.xcresult -parallel-testing-enabled NO 2>&1 \
+            | tee screens.log | grep -E 'error:|Test Case.*(passed|failed)|TEST' || { tail -80 screens.log; exit 1; }
       - name: Pictures
-        if: always() && matrix.part != 'unit'
+        if: always()
         run: |
           xcrun xcresulttool export attachments --path Results.xcresult --output-path all || exit 0
           mkdir -p screens
@@ -77,5 +82,5 @@ jobs:
                       subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '80', '--resampleHeightWidthMax', '1398', source, '--out', 'screens/' + name.split('_')[0].removesuffix('.png') + '.jpg'], stdout=subprocess.DEVNULL)
           PY
       - uses: actions/upload-artifact@v7
-        if: always() && matrix.part != 'unit'
-        with: { name: "screens-${{ matrix.part }}", path: screens }
+        if: always()
+        with: { name: screens, path: screens }

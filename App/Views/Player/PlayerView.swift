@@ -6,7 +6,6 @@ struct PlayerView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
-    @Environment(\.dismiss) private var dismiss
     @State private var panel: Panel?
     @State private var palette: Palette?
     @State private var bookmarks = 0
@@ -48,7 +47,7 @@ struct PlayerView: View {
             .tint(.orange)
         }
         .task(id: player.currentID) {
-            guard let item = player.item else { dismiss(); return }
+            guard let item = player.item else { model.isPlayerShown = false; return }
             palette = await ArtworkStore.shared.palette(for: item)
         }
         .onChange(of: player.isPlaying) { if !player.isPlaying { dimmer.restore() } }
@@ -58,7 +57,7 @@ struct PlayerView: View {
 
     private func topBar(_ item: MediaItem) -> some View {
         HStack {
-            Button("إغلاق المشغّل", systemImage: "chevron.down") { dismiss() }
+            Button("إغلاق المشغّل", systemImage: "chevron.down") { model.isPlayerShown = false }
                 .accessibilityIdentifier("closePlayer")
             Spacer()
             if !item.collection.isEmpty { Text(item.collection).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
@@ -169,7 +168,7 @@ struct PlayerView: View {
                     Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat").foregroundStyle(player.repeatMode == .off ? .white : .orange)
                 }
             }
-            RoutePicker().frame(maxWidth: .infinity, minHeight: 52).accessibilityLabel("جهاز الإخراج")
+            RoutePicker().frame(maxWidth: .infinity).frame(height: 26).accessibilityLabel("جهاز الإخراج")
             tool("القوائم", id: "lists") { panel = .lists } icon: { Image(systemName: "list.bullet") }
         }
         .font(.title3).foregroundStyle(.white)
