@@ -129,12 +129,20 @@ struct ProgressLine: View {
 /// Bars that move while the item plays.
 struct PlayingMark: View {
     let isPlaying: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Image(systemName: "waveform")
-            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: isPlaying)
+            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: isPlaying && !reduceMotion && !Self.isStill)
             .foregroundStyle(.tint)
             .accessibilityLabel(isPlaying ? "يعمل الآن" : "متوقف مؤقتًا")
     }
+
+    #if DEBUG
+    /// Screen tests wait for every animation to end before each tap, and this one never does.
+    private static let isStill = ProcessInfo.processInfo.arguments.contains("-demo")
+    #else
+    private static let isStill = false
+    #endif
 }
 
 /// One line for anything playable.

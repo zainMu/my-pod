@@ -59,14 +59,15 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test-without-building -project MyPod.xcodeproj -scheme MyPod -destination "$TARGET" -derivedDataPath build \
-            -only-testing:MyPodTests -parallel-testing-enabled NO 2>&1 \
+            -only-testing:MyPodTests -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 60 2>&1 \
             | tee unit.log | grep -E 'error:|✘|✔|↳|Test run|TEST' || { tail -80 unit.log; exit 1; }
       - name: Screens
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           set -o pipefail
           xcodebuild test-without-building -project MyPod.xcodeproj -scheme MyPod -destination "$TARGET" -derivedDataPath build \
-            -only-testing:MyPodUITests -resultBundlePath Results.xcresult -parallel-testing-enabled NO 2>&1 \
+            -only-testing:MyPodUITests -resultBundlePath Results.xcresult -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 240 2>&1 \
             | tee screens.log | grep -E 'error:|Test Case.*(passed|failed)|TEST' || { tail -80 screens.log; exit 1; }
       - name: Pictures
         if: always()
