@@ -1,25 +1,27 @@
 import XCTest
 
 /// Walks through the app the way a user would and keeps a picture of every screen.
-final class ScreenTests: XCTestCase {
-    private let app = XCUIApplication()
+class ScreenTests: XCTestCase {
+    let app = XCUIApplication()
 
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(_ arguments: String...) {
+    func launch(_ arguments: String...) {
         app.launchArguments = ["-demo"] + arguments
         app.launch()
     }
 
-    private func picture(_ name: String) {
+    func picture(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
     }
 
-    private func tab(_ name: String) { app.tabBars.buttons[name].firstMatch.tap() }
+    func tab(_ name: String) { app.tabBars.buttons[name].firstMatch.tap() }
+}
 
+final class ListeningTests: ScreenTests {
     func testListening() {
         launch("-play")
         XCTAssert(app.buttons["continue"].waitForExistence(timeout: 20))
@@ -73,7 +75,9 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(app.buttons["continue"].label, "أكمل")
         picture("12-slept")
     }
+}
 
+final class OnlineTests: ScreenTests {
     func testPodcasts() {
         launch()
         tab("بودكاست"); sleep(8)
@@ -89,7 +93,9 @@ final class ScreenTests: XCTestCase {
         app.buttons["الإعدادات"].firstMatch.tap(); sleep(1)
         picture("15-settings")
     }
+}
 
+final class YouTubeTests: ScreenTests {
     func testYouTube() {
         launch("-search", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         let link = app.buttons["playLink"].firstMatch

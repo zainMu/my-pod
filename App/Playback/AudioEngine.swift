@@ -15,13 +15,14 @@ final class AudioEngine: NSObject, PlaybackEngine {
     private var controlWatch: NSKeyValueObservation?
     private var statusWatch: NSKeyValueObservation?
     private var mixTask: Task<Void, Never>?
+    private var timeWatch: Any?
 
     override init() {
         super.init()
         player.allowsExternalPlayback = false
         // Local video files keep sounding when the screen locks.
         player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
-        _ = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
+        timeWatch = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.report(time) }
         }
         controlWatch = player.observe(\.timeControlStatus) { [weak self] _, _ in

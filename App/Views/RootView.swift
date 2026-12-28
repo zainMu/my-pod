@@ -28,6 +28,7 @@ struct RootView: View {
                 .navigationTransition(.zoom(sourceID: "player", in: stage))
         }
         .alert("MY Pod", isPresented: notice, presenting: message) { _ in Button("حسنًا") {} } message: { Text($0) }
+        .preferredColorScheme(model.settings.appearance.scheme)
     }
 
     /// Whatever needs saying, from any part of the app.

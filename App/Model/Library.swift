@@ -137,6 +137,7 @@ final class Library {
         guard pendingSave == nil else { return }
         pendingSave = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
             self?.saveNow()
         }
     }

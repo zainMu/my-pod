@@ -30,7 +30,7 @@ final class IslandController {
     func update() {
         guard let item = player.item, wantsCard(for: item) else { end(); return }
         if coverFor != item.id { loadCover(of: item) }
-        let state = state(for: item)
+        let state = cardState(for: item)
         // After the item should have ended without news from the app, the card is out of date.
         let left = player.duration > 0 ? (player.duration - player.position) / player.speed : 3600
         let content = ActivityContent(state: state, staleDate: player.isPlaying ? .now.addingTimeInterval(left + 60) : nil)
@@ -53,7 +53,7 @@ final class IslandController {
         }
     }
 
-    private func state(for item: MediaItem) -> PlaybackAttributes.ContentState {
+    private func cardState(for item: MediaItem) -> PlaybackAttributes.ContentState {
         PlaybackAttributes.ContentState(
             title: String(item.title.prefix(90)), subtitle: String((player.chapter?.title ?? item.author).prefix(60)),
             isPlaying: player.isPlaying, position: player.position, duration: player.duration, speed: player.speed,

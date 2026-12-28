@@ -44,6 +44,7 @@ final class SystemControls {
     }
 
     private func addCommands() {
+        let player = player
         let center = MPRemoteCommandCenter.shared()
         func on(_ command: MPRemoteCommand, _ action: @escaping @MainActor (Player) -> Void) {
             command.addTarget { [weak player] _ in

@@ -38,7 +38,6 @@ final class FeedParser: NSObject, XMLParserDelegate {
         switch name {
         case "rss", "feed":
             sawFeed = true
-            if attributes["xmlns:yt"] != nil { show.kind = .youtube }
         case "item", "entry": entry = Entry()
         case "enclosure":
             let type = attributes["type"] ?? ""
@@ -80,7 +79,9 @@ final class FeedParser: NSObject, XMLParserDelegate {
         switch name {
         case "title": if parent == "item" || parent == "entry" { entry?.title = PlainText.from(html: value, limit: 300) }
         case "guid", "id": if entry?.guid.isEmpty == true { entry?.guid = value }
-        case "yt:videoId": entry?.videoID = value
+        case "yt:videoId":
+            entry?.videoID = value
+            show.kind = .youtube
         case "pubDate", "published": entry?.date = FeedDate.parse(value)
         case "itunes:duration": entry?.duration = Self.duration(value)
         case "description", "itunes:summary", "media:description": if value.count > (entry?.summary.count ?? 0) { entry?.summary = value }

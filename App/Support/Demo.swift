@@ -65,7 +65,11 @@ enum Tone {
         add(UInt32(16)); add(UInt16(1)); add(UInt16(1)); add(UInt32(rate)); add(UInt32(rate * 2)); add(UInt16(2)); add(UInt16(16))
         data.append(contentsOf: Array("data".utf8)); add(UInt32(count * 2))
         // One second of a whole-number frequency repeats without a click.
-        let second = (0..<rate).map { Int16(sin(Double($0) / Double(rate) * 2 * .pi * 220) * level * 32767).littleEndian }
+        let step = 2 * Double.pi * 220 / Double(rate)
+        let second: [Int16] = (0..<rate).map { index in
+            let wave = sin(Double(index) * step) * level * 32767
+            return Int16(wave).littleEndian
+        }
         let block = second.withUnsafeBytes { Data($0) }
         for _ in 0..<(count / rate) { data.append(block) }
         data.append(block.prefix((count % rate) * 2))

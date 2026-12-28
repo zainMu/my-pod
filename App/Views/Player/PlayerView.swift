@@ -197,13 +197,7 @@ private struct PlayerBackground: View {
     var body: some View {
         let colors = palette?.colors ?? [.gray, .brown, .black]
         TimelineView(.animation(minimumInterval: 1 / 20, paused: !moves || reduceMotion)) { time in
-            let t = Float(time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
-            let x = 0.5 + 0.22 * sin(t * 0.23), y = 0.45 + 0.18 * cos(t * 0.19)
-            MeshGradient(width: 3, height: 3, points: [
-                [0, 0], [0.5 + 0.15 * sin(t * 0.17), 0], [1, 0],
-                [0, 0.45 + 0.12 * sin(t * 0.21)], [x, y], [1, 0.5 + 0.12 * cos(t * 0.16)],
-                [0, 1], [0.5, 1], [1, 1],
-            ], colors: [
+            MeshGradient(width: 3, height: 3, points: Self.points(at: time.date), colors: [
                 colors[1], colors[0], colors[2],
                 colors[0], colors[1], colors[0],
                 colors[2], colors[2], colors[1],
@@ -213,6 +207,16 @@ private struct PlayerBackground: View {
         .overlay { LinearGradient(colors: [.black.opacity(0.28), .black.opacity(0.6)], startPoint: .top, endPoint: .bottom) }
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.8), value: palette)
+    }
+
+    private static func points(at date: Date) -> [SIMD2<Float>] {
+        let time = Float(date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
+        func drift(_ middle: Float, _ reach: Float, _ pace: Float) -> Float { middle + reach * sin(time * pace) }
+        return [
+            SIMD2(0, 0), SIMD2(drift(0.5, 0.15, 0.17), 0), SIMD2(1, 0),
+            SIMD2(0, drift(0.45, 0.12, 0.21)), SIMD2(drift(0.5, 0.22, 0.23), drift(0.45, 0.18, 0.19)), SIMD2(1, drift(0.5, 0.12, 0.16)),
+            SIMD2(0, 1), SIMD2(0.5, 1), SIMD2(1, 1),
+        ]
     }
 }
 

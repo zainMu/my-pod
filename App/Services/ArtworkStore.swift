@@ -26,7 +26,7 @@ final class ArtworkStore {
 
     /// The cover of an item, drawn if it has none. For places that need a real picture.
     func image(for item: MediaItem) async -> UIImage {
-        if let artwork = item.artwork, let image = await image(artwork) { return image }
+        if let artwork = item.artwork, let image = await self.image(artwork) { return image }
         let renderer = ImageRenderer(content: DrawnCover(seed: item.collection.isEmpty ? item.title : item.collection).frame(width: 300, height: 300))
         renderer.scale = 2
         return renderer.uiImage ?? UIImage()
@@ -35,7 +35,7 @@ final class ArtworkStore {
     func palette(for item: MediaItem) async -> Palette {
         let key = item.artwork.map(Self.key) ?? item.id
         if let known = palettes[key] { return known }
-        guard let artwork = item.artwork, let image = await image(artwork), let palette = Palette(of: image) else {
+        guard let artwork = item.artwork, let image = await self.image(artwork), let palette = Palette(of: image) else {
             return Palette(seed: item.collection.isEmpty ? item.title : item.collection)
         }
         palettes[key] = palette
@@ -74,12 +74,13 @@ struct Palette: Equatable {
 
     init?(of image: UIImage) {
         let side = 14
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
         guard let cgImage = image.cgImage,
-              let context = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.interpolationQuality = .medium
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let memory = context.data else { return nil }
+        let pixels = UnsafeRawBufferPointer(start: memory, count: side * side * 4)
 
         struct Tone { var hue, saturation, brightness: CGFloat }
         var tones: [Tone] = []

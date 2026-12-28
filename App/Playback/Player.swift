@@ -357,7 +357,7 @@ final class Player {
             guard playing != isPlaying else { return }
             // The system paused it: a call, another app, or headphones pulled out.
             isPlaying = playing
-            if playing { isResting = false; item.map { willPlay?($0) } } else { pausedAt = .now; rememberCurrent() }
+            if playing { isResting = false; if let item { willPlay?(item) } } else { pausedAt = .now; rememberCurrent() }
             onChange?()
         case .buffering(let waiting):
             guard waiting != isBuffering else { return }
