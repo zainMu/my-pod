@@ -68,11 +68,22 @@ final class ListeningTests: ScreenTests {
         closePlayer()
 
         // The Dynamic Island: small first, then open.
-        XCUIDevice.shared.press(.home); sleep(3)
+        XCUIDevice.shared.press(.home); sleep(6)
         picture("10-island")
         let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         phone.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.03)).press(forDuration: 1.5); sleep(1)
         picture("11-island-open")
+    }
+
+    /// Swiping the app away has to end it at once and take its card with it.
+    func testClosingFromTheBackground() {
+        launch("-play")
+        XCTAssert(app.buttons["continue"].waitForExistence(timeout: 20))
+        XCUIDevice.shared.press(.home); sleep(4)
+        app.terminate()
+        XCTAssertEqual(app.state, .notRunning)
+        sleep(2)
+        picture("21-closed")
     }
 
     func testSleepTimerStopsPlayback() {

@@ -35,12 +35,12 @@ struct PlaybackLiveActivity: Widget {
                     HStack(spacing: 3) {
                         Image(systemName: "moon.fill").font(.caption2)
                         Text(timerInterval: span, countsDown: true).monospacedDigit().font(.caption.weight(.semibold))
-                            .frame(maxWidth: 44).multilineTextAlignment(.trailing)
+                            .lineLimit(1).frame(width: 42).multilineTextAlignment(.trailing)
                     }
                     .foregroundStyle(.orange)
                 } else if let span = state.span {
                     Text(timerInterval: Date.now...max(span.upperBound, .now), countsDown: true).monospacedDigit().font(.caption.weight(.semibold))
-                        .frame(maxWidth: 52).multilineTextAlignment(.trailing).foregroundStyle(.orange)
+                        .lineLimit(1).frame(width: 48).multilineTextAlignment(.trailing).foregroundStyle(.orange)
                 } else {
                     Image(systemName: state.isPlaying ? "waveform" : "pause.fill").foregroundStyle(.orange)
                 }
@@ -98,10 +98,11 @@ private struct SleepBadge: View {
     var body: some View {
         if let span = state.sleepSpan {
             Button(intent: MoreSleepIntent()) {
-                VStack(spacing: 1) {
-                    Label { Text(timerInterval: span, countsDown: true).monospacedDigit().frame(maxWidth: 46) } icon: { Image(systemName: "moon.fill") }
-                        .labelStyle(.titleAndIcon).font(.caption.weight(.semibold))
-                    Text("+10 د").font(.caption2)
+                VStack(spacing: 2) {
+                    // A running clock asks for all the width it can get, so its width is fixed.
+                    Text(timerInterval: span, countsDown: true).font(.callout.weight(.semibold)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.6).multilineTextAlignment(.center).frame(width: 58)
+                    HStack(spacing: 3) { Image(systemName: "moon.fill"); Text("+10 د") }.font(.caption2)
                 }
                 .foregroundStyle(.orange)
             }
