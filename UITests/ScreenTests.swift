@@ -1,0 +1,112 @@
+import XCTest
+
+/// Walks through the app the way a user would and keeps a picture of every screen.
+final class ScreenTests: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch(_ arguments: String...) {
+        app.launchArguments = ["-demo"] + arguments
+        app.launch()
+    }
+
+    private func picture(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func tab(_ name: String) { app.tabBars.buttons[name].firstMatch.tap() }
+
+    func testListening() {
+        launch("-play")
+        XCTAssert(app.buttons["continue"].waitForExistence(timeout: 20))
+        sleep(2)
+        picture("01-home")
+        tab("مكتبتي"); sleep(1)
+        picture("02-library")
+        app.staticTexts["محاضرات الشبكات"].firstMatch.tap(); sleep(1)
+        picture("03-folder")
+
+        app.buttons["miniPlayer"].firstMatch.tap()
+        let play = app.buttons["playPause"]
+        XCTAssert(play.waitForExistence(timeout: 8))
+        sleep(2)
+        picture("04-player")
+        let scrubber = app.otherElements["scrubber"].firstMatch
+        let before = scrubber.value as? String
+        sleep(3)
+        XCTAssertNotEqual(before, scrubber.value as? String, "the position must move while playing")
+
+        app.buttons["speed"].tap(); sleep(1)
+        picture("05-speed")
+        app.buttons["إغلاق"].firstMatch.tap(); sleep(1)
+        app.buttons["lists"].tap(); sleep(1)
+        picture("06-queue")
+        app.buttons["الفصول"].firstMatch.tap(); sleep(1)
+        picture("07-chapters")
+        app.buttons["إغلاق"].firstMatch.tap(); sleep(1)
+
+        app.buttons["sleep"].tap()
+        XCTAssert(app.buttons["startSleep"].waitForExistence(timeout: 5)); sleep(1)
+        picture("08-sleep")
+        app.buttons["startSleep"].tap(); sleep(1)
+        app.buttons["sleep"].tap()
+        XCTAssert(app.buttons["cancelSleep"].waitForExistence(timeout: 5)); sleep(1)
+        picture("09-sleep-running")
+        app.buttons["إغلاق"].firstMatch.tap(); sleep(1)
+
+        // The Dynamic Island: small first, then open.
+        XCUIDevice.shared.press(.home); sleep(3)
+        picture("10-island")
+        let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        phone.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.03)).press(forDuration: 1.5); sleep(1)
+        picture("11-island-open")
+    }
+
+    func testSleepTimerStopsPlayback() {
+        launch("-play", "-sleep", "0.15")
+        let card = app.staticTexts["توقّف بمؤقت النوم"]
+        XCTAssert(card.waitForExistence(timeout: 40))
+        XCTAssertEqual(app.buttons["continue"].label, "أكمل")
+        picture("12-slept")
+    }
+
+    func testPodcasts() {
+        launch()
+        tab("بودكاست"); sleep(8)
+        picture("13-podcasts")
+        let first = app.scrollViews.buttons.firstMatch
+        guard first.waitForExistence(timeout: 20) else { return XCTFail("no podcasts") }
+        first.tap(); sleep(8)
+        picture("14-show")
+    }
+
+    func testSettingsAndLight() {
+        launch()
+        app.buttons["الإعدادات"].firstMatch.tap(); sleep(1)
+        picture("15-settings")
+    }
+
+    func testYouTube() {
+        launch("-search", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        let link = app.buttons["playLink"].firstMatch
+        XCTAssert(link.waitForExistence(timeout: 15))
+        picture("16-link")
+        link.tap(); sleep(14)
+        picture("17-video")
+        if app.buttons["closePlayer"].exists { app.buttons["closePlayer"].tap(); sleep(3); picture("18-floating") }
+        tab("يوتيوب"); sleep(2)
+        picture("19-youtube")
+    }
+
+    func testChannel() {
+        launch("-search", "@TED")
+        let link = app.buttons["فتح القناة أو القائمة"].firstMatch
+        XCTAssert(link.waitForExistence(timeout: 15))
+        link.tap(); sleep(10)
+        picture("20-channel")
+    }
+}

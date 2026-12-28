@@ -1,0 +1,315 @@
+import AVFoundation
+import Testing
+import UIKit
+@testable import MyPod
+
+@MainActor
+private final class FakeEngine: PlaybackEngine {
+    var onEvent: ((EngineEvent) -> Void)?
+    var maxSpeed = 3.0
+    var requests: [EngineRequest] = []
+    var calls: [String] = []
+    var volume: Float = 1
+    func load(_ request: EngineRequest) { requests.append(request) }
+    func play() { calls.append("play") }
+    func pause() { calls.append("pause") }
+    func seek(to time: Double) { calls.append("seek \(Int(time))") }
+    func setSpeed(_ speed: Double) { calls.append("speed \(speed)") }
+    func setVolume(_ volume: Float) { self.volume = volume }
+    func unload() { calls.append("unload") }
+}
+
+@MainActor
+struct PlayerTests {
+    private let audio = FakeEngine(), video = FakeEngine()
+    private let library: Library, player: Player, settings: AppSettings
+    private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+
+    init() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        library = Library(folder: folder)
+        settings = AppSettings(store: UserDefaults(suiteName: UUID().uuidString)!)
+        player = Player(library: library, settings: settings, audio: audio, youtube: video)
+    }
+
+    private func item(_ name: String, _ mode: ListenMode = .podcast, position: Double = 0) -> MediaItem {
+        MediaItem(id: name, title: name, source: .stream(url: URL(string: "https://a.example/\(name).mp3")!), mode: mode, duration: 600, position: position)
+    }
+
+    @Test func podcastsResumeAndMusicStartsOver() {
+        player.play(item("a", position: 120))
+        #expect(audio.requests.last?.start == 120)
+        player.play(item("m", .music, position: 120))
+        #expect(audio.requests.last?.start == 0)
+        #expect(audio.requests.last?.isMusic == true)
+    }
+
+    @Test func remembersWhereItStopped() {
+        player.play(item("a"))
+        audio.onEvent?(.time(42))
+        player.pause()
+        #expect(library.items["a"]?.position == 42)
+        #expect(!player.isPlaying)
+        // A new launch reads the same place back.
+        let again = Library(folder: folder)
+        #expect(again.items["a"]?.position == 42)
+        #expect(again.currentID == "a")
+        let restored = Player(library: again, settings: settings, audio: FakeEngine(), youtube: FakeEngine())
+        #expect(restored.position == 42)
+        #expect(!restored.isPlaying)
+    }
+
+    @Test func movesOnToTheNextOne() {
+        let list = [item("a"), item("b"), item("c")]
+        player.play(list[0], in: list)
+        #expect(player.upNext == ["b", "c"])
+        audio.onEvent?(.ended)
+        #expect(player.currentID == "b")
+        #expect(player.isPlaying)
+        #expect(library.items["a"]?.isFinished == true)
+        player.next()
+        audio.onEvent?(.ended)
+        #expect(player.currentID == "c")
+        #expect(!player.isPlaying)
+        #expect(player.isResting)
+    }
+
+    @Test func queueOrder() {
+        player.play(item("a"))
+        player.addToQueue(item("b"))
+        player.addToQueue(item("c"))
+        player.playNext(item("d"))
+        player.playNext(item("c"))
+        #expect(player.upNext == ["c", "d", "b"])
+        player.playFromQueue("d")
+        #expect(player.currentID == "d")
+        #expect(player.upNext == ["b"])
+        player.previous()
+        #expect(player.currentID == "a")
+    }
+
+    @Test func speedIsKeptPerShow() {
+        var first = item("a"), second = item("b"), other = item("c")
+        first.showID = "s"; second.showID = "s"; other.showID = "t"
+        player.play(first)
+        player.setSpeed(1.5)
+        player.play(second)
+        #expect(player.speed == 1.5)
+        player.play(other)
+        #expect(player.speed == 1)
+    }
+
+    @Test func videosUseTheirOwnEngine() {
+        player.play(item("a"))
+        player.setSpeed(3)
+        let clip = MediaItem(id: "yt:x", title: "x", source: .youtube(videoID: "dQw4w9WgXcQ"))
+        player.play(clip)
+        #expect(audio.calls.last == "unload")
+        #expect(video.requests.last?.videoID == "dQw4w9WgXcQ")
+        // Late news from the engine that was left must not count.
+        audio.onEvent?(.time(300))
+        #expect(player.position == 0)
+    }
+
+    @Test func sleepTimerPausesAndRemembers() async throws {
+        player.play(item("a", position: 100))
+        player.startSleep(minutes: 1.0 / 60)
+        audio.onEvent?(.time(103))
+        try await Task.sleep(for: .seconds(2.2))
+        #expect(!player.isPlaying)
+        #expect(!player.sleep.isActive)
+        #expect(audio.calls.contains("pause"))
+        #expect(audio.volume == 1, "the next listening starts at full volume")
+        #expect(library.sleepRecord?.startPosition == 100)
+        #expect(library.sleepRecord?.stopPosition == 103)
+    }
+
+    @Test func sleepAtTheEndStopsTheQueue() {
+        let list = [item("a"), item("b")]
+        player.play(list[0], in: list)
+        player.startSleepAtItemEnd()
+        audio.onEvent?(.ended)
+        #expect(player.currentID == "a")
+        #expect(!player.isPlaying)
+        #expect(!player.sleep.isActive)
+    }
+
+    @Test func aFailureCanBeTriedAgain() {
+        player.play(item("a", position: 50))
+        audio.onEvent?(.failed("x"))
+        #expect(player.problem == "x")
+        player.toggle()
+        #expect(audio.requests.count == 2)
+        #expect(audio.requests.last?.start == 50)
+        #expect(player.problem == nil)
+    }
+
+    @Test func deletingWhatPlays() {
+        player.play(item("a"))
+        player.itemWillBeDeleted("a")
+        library.forget("a")
+        #expect(player.item == nil)
+    }
+}
+
+@MainActor
+struct SleepTimerTests {
+    @Test func countsOnlyWhilePlaying() {
+        let timer = SleepTimer()
+        timer.start(minutes: 10, itemID: "a", at: 0)
+        #expect(timer.tick(elapsed: 60, isPlaying: false, position: 0) == .none)
+        #expect(timer.remaining == 600)
+        #expect(timer.tick(elapsed: 60, isPlaying: true, position: 0) == .volume(1))
+        #expect(timer.remaining == 540)
+        timer.extend(minutes: 10)
+        #expect(timer.remaining == 1140)
+    }
+
+    @Test func fadesThenStops() {
+        let timer = SleepTimer()
+        timer.start(minutes: 1, itemID: "a", at: 0)
+        _ = timer.tick(elapsed: 45, isPlaying: true, position: 0)
+        #expect(timer.volume == 0.25)
+        #expect(timer.isInLastMinute)
+        #expect(timer.tick(elapsed: 20, isPlaying: true, position: 0) == .stop)
+        timer.fades = false
+        timer.start(minutes: 0.1, itemID: "a", at: 0)
+        #expect(timer.volume == 1)
+    }
+
+    @Test func stopsAtTheChapterEnd() {
+        let timer = SleepTimer()
+        timer.startEndOfChapter(100, itemID: "a", at: 0)
+        #expect(timer.tick(elapsed: 1, isPlaying: true, position: 99) == .none)
+        #expect(timer.tick(elapsed: 1, isPlaying: true, position: 99.8) == .stop)
+        timer.moveChapterEnd(to: 300)
+        #expect(timer.tick(elapsed: 1, isPlaying: true, position: 150) == .none)
+    }
+}
+
+/// Real files through the real engine.
+@MainActor
+struct SoundTests {
+    private func toneFile(seconds: Double, level: Double = 0.05) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".wav")
+        try Tone.wav(seconds: seconds, level: level).write(to: url)
+        return url
+    }
+
+    @Test func playsFromTheSavedPlaceToTheEnd() async throws {
+        let engine = AudioEngine()
+        var events: [EngineEvent] = []
+        engine.onEvent = { events.append($0) }
+        engine.load(EngineRequest(url: try toneFile(seconds: 20), start: 14, speed: 2))
+        for _ in 0..<100 where !events.contains(.ended) { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(events.contains(.playing(true)))
+        #expect(events.contains(.ended))
+        #expect(events.contains { if case .duration(let length) = $0 { abs(length - 20) < 0.1 } else { false } })
+        let times = events.compactMap { if case .time(let time) = $0 { time } else { nil } }
+        #expect((times.first ?? 0) >= 13.9, "must not report the start of the file before the jump")
+    }
+
+    @Test func explainsABrokenFile() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mp3")
+        try Data("not audio at all".utf8).write(to: url)
+        let engine = AudioEngine()
+        var message: String?
+        engine.onEvent = { if case .failed(let text) = $0 { message = text } }
+        engine.load(EngineRequest(url: url))
+        for _ in 0..<50 where message == nil { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(message != nil)
+    }
+
+    @Test func voiceBoostRaisesQuietSound() async throws {
+        let url = try toneFile(seconds: 2)
+        VoiceBoost.gain = 1
+        let plain = try await loudness(of: url)
+        VoiceBoost.gain = VoiceBoost.boosted
+        let boosted = try await loudness(of: url)
+        VoiceBoost.gain = 1
+        #expect(abs(boosted / plain - VoiceBoost.boosted) < 0.1)
+        #expect(VoiceBoost.shape(1, gain: 2.4) < 1)
+        #expect(VoiceBoost.shape(-1, gain: 2.4) > -1)
+    }
+
+    private func loudness(of url: URL) async throws -> Float {
+        let asset = AVURLAsset(url: url)
+        let track = try #require(try await asset.loadTracks(withMediaType: .audio).first)
+        let output = AVAssetReaderAudioMixOutput(audioTracks: [track], audioSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMIsFloatKey: true, AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false,
+        ])
+        output.audioMix = try #require(VoiceBoost.mix(for: track))
+        let reader = try AVAssetReader(asset: asset)
+        reader.add(output)
+        #expect(reader.startReading())
+        var peak: Float = 0
+        while let buffer = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(buffer) {
+            var samples = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / 4)
+            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: samples.count * 4, destination: &samples)
+            peak = max(peak, samples.map(abs).max() ?? 0)
+        }
+        return peak
+    }
+}
+
+@MainActor
+struct LibraryTests {
+    private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    init() throws { try FileManager.default.createDirectory(at: folder.appending(path: "docs"), withIntermediateDirectories: true) }
+
+    @Test func bringsInAFolderOnce() async throws {
+        let source = folder.appending(path: "محاضرات")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        for name in ["10 عاشرة.wav", "2 ثانية.wav"] { try Tone.wav(seconds: 3).write(to: source.appending(path: name)) }
+        try Data("x".utf8).write(to: source.appending(path: "notes.txt"))
+        let library = Library(folder: folder)
+        let files = FileLibrary(library: library, root: folder.appending(path: "docs"))
+        #expect(try await files.add([source], as: .podcast) == 2)
+        #expect(library.files().map(\.title) == ["2 ثانية", "10 عاشرة"])
+        #expect(library.files().allSatisfy { $0.collection == "محاضرات" && abs($0.duration - 3) < 0.1 })
+
+        let first = library.files()[0]
+        library.update(first.id) { $0.position = 2 }
+        try await files.add([source], as: .podcast)
+        #expect(library.files().count == 2)
+        #expect(library.items[first.id]?.position == 2)
+
+        files.delete(first)
+        await files.rescan()
+        #expect(library.files().map(\.title) == ["10 عاشرة"])
+        await #expect(throws: Failure.self) { try await files.add([source.appending(path: "notes.txt")], as: .podcast) }
+    }
+
+    @Test func keepsAFileItCannotRead() throws {
+        try Data("{broken".utf8).write(to: folder.appending(path: "library.json"))
+        let library = Library(folder: folder)
+        #expect(library.items.isEmpty)
+        library.saveNow()
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(names.contains { $0.contains("unreadable") })
+    }
+
+    @Test func theIslandCardFitsItsLimit() throws {
+        // A noisy picture is the hardest to shrink.
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300)).image { context in
+            for x in 0..<60 { for y in 0..<60 {
+                UIColor(hue: .random(in: 0...1), saturation: 1, brightness: .random(in: 0...1), alpha: 1).setFill()
+                context.fill(CGRect(x: x * 5, y: y * 5, width: 5, height: 5))
+            } }
+        }
+        let state = PlaybackAttributes.ContentState(
+            title: String(repeating: "ع", count: 90), subtitle: String(repeating: "ع", count: 60), isPlaying: true, position: 1, duration: 100, speed: 1,
+            updatedAt: .now, sleepEnd: .now, sleepNote: "عند نهاية المقطع", skipBack: 15, skipForward: 30, cover: IslandController.thumbnail(of: picture))
+        #expect(state.cover != nil)
+        #expect(try JSONEncoder().encode(state).count < 4000)
+    }
+
+    @Test func theIslandBarFollowsTheSpeed() throws {
+        let now = Date.now
+        let state = PlaybackAttributes.ContentState(title: "", subtitle: "", isPlaying: true, position: 60, duration: 180, speed: 2, updatedAt: now, skipBack: 15, skipForward: 30)
+        let span = try #require(state.span)
+        #expect(abs(span.lowerBound.timeIntervalSince(now) + 30) < 0.01)
+        #expect(abs(span.upperBound.timeIntervalSince(now) - 60) < 0.01)
+    }
+}

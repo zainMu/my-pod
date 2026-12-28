@@ -1,0 +1,176 @@
+import AVFoundation
+import Observation
+import UniformTypeIdentifiers
+
+/// Brings the user's own files in. Everything lives in the Documents folder, so files
+/// dropped there from the Files app or a computer show up as well.
+@MainActor @Observable
+final class FileLibrary {
+    private(set) var isWorking = false
+    @ObservationIgnored private let library: Library
+    @ObservationIgnored private let root: URL
+
+    nonisolated static let kinds: Set<String> = ["mp3", "m4a", "m4b", "aac", "wav", "aif", "aiff", "aifc", "caf", "flac", "ac3", "amr", "mp4", "m4v", "mov"]
+
+    init(library: Library, root: URL = Folders.documents) {
+        self.library = library
+        self.root = root
+    }
+
+    /// Copies files and folders in, and returns how many audio files were added.
+    @discardableResult
+    func add(_ urls: [URL], as mode: ListenMode) async throws -> Int {
+        isWorking = true
+        defer { isWorking = false }
+        let root = root
+        let paths = try await Task.detached { try urls.flatMap { try Self.copy($0, into: root) } }.value
+        guard !paths.isEmpty else { throw Failure("لم أجد ملفات صوت مدعومة. الصيغ المدعومة: mp3 وm4a وm4b وwav وflac وmp4 وغيرها.") }
+        await register(paths, as: mode)
+        return paths.count
+    }
+
+    /// Finds files that appeared in the folder or left it since the last look.
+    func rescan() async {
+        guard !isWorking else { return }
+        isWorking = true
+        defer { isWorking = false }
+        let root = root
+        // A folder that cannot be read is not an empty one: forgetting its files would lose their progress.
+        guard (try? FileManager.default.contentsOfDirectory(atPath: root.path)) != nil else { return }
+        let paths = await Task.detached { Self.audioPaths(in: root) }.value
+        let present = Set(paths.map(MediaItem.fileID))
+        for item in library.files() where !present.contains(item.id) { library.forget(item.id) }
+        await register(paths.filter { library.items[MediaItem.fileID($0)] == nil }, as: .podcast)
+    }
+
+    func delete(_ item: MediaItem) {
+        guard let path = item.filePath else { return }
+        try? FileManager.default.removeItem(at: root.appending(path: path))
+        if case .stored(let name) = item.artwork, !library.items.values.contains(where: { $0.id != item.id && $0.artwork == item.artwork }) {
+            try? FileManager.default.removeItem(at: Folders.artwork.appending(path: name))
+        }
+        library.forget(item.id)
+        removeEmptyFolder(of: path)
+    }
+
+    private func removeEmptyFolder(of path: String) {
+        guard let slash = path.lastIndex(of: "/") else { return }
+        let folder = root.appending(path: String(path[..<slash]))
+        if (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true { try? FileManager.default.removeItem(at: folder) }
+    }
+
+    private func register(_ paths: [String], as mode: ListenMode) async {
+        for path in paths {
+            let id = MediaItem.fileID(path)
+            let parts = path.split(separator: "/").map(String.init)
+            var item = library.items[id] ?? MediaItem(id: id, title: (parts.last! as NSString).deletingPathExtension, source: .file(path: path))
+            item.mode = mode
+            item.collection = parts.count > 1 ? parts[parts.count - 2] : ""
+            library.put(item)
+            // Show the file at once; its tags follow.
+            let details = await FileDetails.read(root.appending(path: path))
+            let artwork = details.cover.flatMap(Self.store)
+            library.update(id) {
+                if let title = details.title { $0.title = title }
+                $0.author = details.author ?? $0.author
+                if $0.collection.isEmpty { $0.collection = details.album ?? "" }
+                $0.duration = details.duration
+                $0.chapters = details.chapters
+                if let artwork { $0.artwork = .stored(artwork) }
+            }
+        }
+    }
+
+    private static func store(_ cover: Data) -> String? {
+        // Files of one album share a cover, so they share the stored picture too.
+        let name = cover.base64EncodedString().fingerprint + ".jpg"
+        let file = Folders.artwork.appending(path: name)
+        if FileManager.default.fileExists(atPath: file.path) { return name }
+        guard let data = ArtworkStore.shrink(cover, to: 1000)?.jpegData(compressionQuality: 0.85) else { return nil }
+        return (try? data.write(to: file, options: .atomic)) == nil ? nil : name
+    }
+
+    // MARK: Files
+
+    nonisolated static func audioPaths(in root: URL, below folder: String = "") -> [String] {
+        let here = folder.isEmpty ? root : root.appending(path: folder)
+        let entries = (try? FileManager.default.contentsOfDirectory(at: here, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+        return entries.flatMap { url -> [String] in
+            let path = folder.isEmpty ? url.lastPathComponent : folder + "/" + url.lastPathComponent
+            if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                // iOS keeps files opened from other apps here until they are copied.
+                return path == "Inbox" ? [] : audioPaths(in: root, below: path)
+            }
+            return kinds.contains(url.pathExtension.lowercased()) ? [path] : []
+        }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Copies one file, or a folder with everything in it, and returns the new paths.
+    nonisolated static func copy(_ url: URL, into root: URL) throws -> [String] {
+        let isOpen = url.startAccessingSecurityScopedResource()
+        defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) else { throw Failure("لم أستطع قراءة \(url.lastPathComponent).") }
+        guard isFolder.boolValue else {
+            return kinds.contains(url.pathExtension.lowercased()) ? [try place(url, at: url.lastPathComponent, in: root)] : []
+        }
+        return try audioPaths(in: url).map { try place(url.appending(path: $0), at: url.lastPathComponent + "/" + $0, in: root) }
+    }
+
+    private nonisolated static func place(_ file: URL, at path: String, in root: URL) throws -> String {
+        let manager = FileManager.default
+        func size(_ url: URL) -> Int? { try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize }
+        let name = path as NSString
+        var target = path
+        var number = 2
+        while manager.fileExists(atPath: root.appending(path: target).path) {
+            // The same file again: keep the copy that is there, with its progress.
+            if size(root.appending(path: target)) == size(file) { return target }
+            target = "\(name.deletingPathExtension) \(number).\(name.pathExtension)"
+            number += 1
+        }
+        let destination = root.appending(path: target)
+        try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try manager.copyItem(at: file, to: destination)
+        return target
+    }
+}
+
+/// What a file says about itself.
+struct FileDetails {
+    var title: String?
+    var author: String?
+    var album: String?
+    var duration = 0.0
+    var chapters: [Chapter] = []
+    var cover: Data?
+
+    static func read(_ url: URL) async -> FileDetails {
+        var details = FileDetails()
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        if let length = try? await asset.load(.duration).seconds, length.isFinite { details.duration = length }
+        for tag in (try? await asset.load(.commonMetadata)) ?? [] {
+            switch tag.commonKey {
+            case .commonKeyTitle: details.title = await text(tag)
+            case .commonKeyArtist: details.author = await text(tag)
+            case .commonKeyAlbumName: details.album = await text(tag)
+            case .commonKeyArtwork: details.cover = try? await tag.load(.dataValue)
+            default: break
+            }
+        }
+        let languages = Locale.preferredLanguages + ["ar", "en", "und"]
+        for (index, group) in ((try? await asset.loadChapterMetadataGroups(bestMatchingPreferredLanguages: languages)) ?? []).enumerated() {
+            var title: String?
+            for tag in group.items where tag.commonKey == .commonKeyTitle { title = await text(tag) }
+            details.chapters.append(Chapter(title: title ?? "الفصل \(index + 1)", start: group.timeRange.start.seconds))
+        }
+        if details.chapters.count < 2 { details.chapters = [] }
+        return details
+    }
+
+    private static func text(_ tag: AVMetadataItem) async -> String? {
+        guard let text = try? await tag.load(.stringValue) else { return nil }
+        let clean = ArabicText.repair(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? nil : clean
+    }
+}
