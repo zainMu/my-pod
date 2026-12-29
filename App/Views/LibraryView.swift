@@ -5,6 +5,7 @@ struct LibraryView: View {
     @Environment(Library.self) private var library
     @State private var mode = ListenMode.podcast
     @State private var picks: Pick?
+    @State private var isPicking = false
     @State private var picked: (urls: [URL], pick: Pick)?
 
     /// What the file picker was opened for.
@@ -73,13 +74,16 @@ struct LibraryView: View {
                     }
                 }
             }
-            // The files are added once the picker is gone, so that the message about them can show.
-            .sheet(item: $picks, onDismiss: addPicked) { pick in
+            // The picker closes by itself, mostly before it hands over the files. They are added once both
+            // have happened, because the message about them cannot show while the picker is open.
+            .sheet(item: $picks, onDismiss: { isPicking = false; addPicked() }) { pick in
                 FilePicker(isFolder: pick.isFolder) { urls in
                     if !urls.isEmpty { picked = (urls, pick) }
                     picks = nil
+                    if !isPicking { addPicked() }
                 }
                 .ignoresSafeArea()
+                .onAppear { isPicking = true }
             }
         }
     }
