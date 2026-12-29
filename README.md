@@ -8,6 +8,8 @@
 
 **[تنزيل ملف IPA](../../releases/latest)**
 
+![الرئيسية، والمشغّل، ومؤقت النوم، وDynamic Island](docs/screens.jpg)
+
 ## ما فيه
 
 **ملفاتك الصوتية**
