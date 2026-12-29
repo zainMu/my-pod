@@ -320,7 +320,8 @@ final class SelectionTests: ScreenTests {
         XCTAssert(scrubber.waitForExistence(timeout: 8)); sleep(2)
         picture("45-still-playing")
         let before = scrubber.value as? String
-        let minute = before?.split(separator: ":").first.flatMap { Int($0) } ?? 0
+        // The text starts with an invisible mark for its direction.
+        let minute = before.flatMap { Int($0.drop { !$0.isNumber }.prefix { $0.isNumber }) } ?? 0
         XCTAssertGreaterThanOrEqual(minute, 5, "it started at 5:12 and is at \(before ?? "nothing")")
         sleep(3)
         XCTAssertNotEqual(before, scrubber.value as? String, "it must go on playing")

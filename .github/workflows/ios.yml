@@ -39,6 +39,7 @@ jobs:
 
   # Two machines share the tests. No more, because macOS machines are scarce and a job that waits 15 minutes for one is dropped.
   test:
+    name: test (${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
