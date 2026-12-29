@@ -75,15 +75,21 @@ final class ListeningTests: ScreenTests {
         picture("11-island-open")
     }
 
-    /// Swiping the app away has to end it at once and take its card with it.
-    func testClosingFromTheBackground() {
+    /// Swiping the app away in the app switcher has to end it at once and take its card with it.
+    func testSwipingAway() {
         launch("-play")
         XCTAssert(app.buttons["continue"].waitForExistence(timeout: 20))
-        XCUIDevice.shared.press(.home); sleep(4)
-        app.terminate()
-        XCTAssertEqual(app.state, .notRunning)
+        XCUIDevice.shared.press(.home); sleep(3)
+        let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func point(_ y: Double) -> XCUICoordinate { phone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)) }
+        point(0.995).press(forDuration: 0.05, thenDragTo: point(0.55), withVelocity: .slow, thenHoldForDuration: 1.2)
         sleep(2)
-        picture("21-closed")
+        picture("21-switcher")
+        point(0.55).press(forDuration: 0.05, thenDragTo: point(0.05), withVelocity: .fast, thenHoldForDuration: 0)
+        let closed = app.wait(for: .notRunning, timeout: 6)
+        sleep(2)
+        picture("22-closed")
+        XCTAssert(closed, "the app must close at once")
     }
 
     func testSleepTimerStopsPlayback() {

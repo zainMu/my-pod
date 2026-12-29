@@ -16,8 +16,8 @@ final class Player {
     private(set) var speed: Double = 1
     private(set) var upNext: [String] = []
     private(set) var isShuffled = false
-    /// Playback ended by itself: the queue ran out or the sleep timer stopped it.
-    private(set) var isResting = false
+    /// Nothing is going on: nothing was started yet, the queue ran out, or the sleep timer stopped it.
+    private(set) var isResting = true
     var repeatMode = RepeatMode.off
     var problem: String?
 
@@ -27,8 +27,10 @@ final class Player {
     @ObservationIgnored let settings: AppSettings
     @ObservationIgnored let audio: PlaybackEngine
     @ObservationIgnored let youtube: PlaybackEngine
-    /// Called when the lock screen and the Dynamic Island need to hear about a change.
+    /// Called when the lock screen and the Dynamic Island need to hear about a change, and every
+    /// minute while playing, so that they can tell a silent app from one that is gone.
     @ObservationIgnored var onChange: (() -> Void)?
+    @ObservationIgnored private var lastAnnouncement = Date.distantPast
     @ObservationIgnored var willPlay: ((MediaItem) -> Void)?
 
     @ObservationIgnored private var engine: PlaybackEngine?
@@ -109,7 +111,7 @@ final class Player {
         next.load(EngineRequest(url: item.audioURL, videoID: item.videoID, start: position, speed: speed,
                                 isMusic: item.mode == .music, autoplay: canPlay))
         saveQueue()
-        onChange?()
+        announce()
     }
 
     private func speed(for item: MediaItem) -> Double {
@@ -133,7 +135,7 @@ final class Player {
         isResting = false
         willPlay?(item)
         engine.play()
-        onChange?()
+        announce()
     }
 
     func pause() {
@@ -143,7 +145,7 @@ final class Player {
         engine?.pause()
         rememberCurrent()
         library.saveNow()
-        onChange?()
+        announce()
     }
 
     func seek(to time: Double) {
@@ -155,7 +157,7 @@ final class Player {
         }
         sleep.moveChapterEnd(to: item?.chapterEnd(at: target))
         rememberCurrent()
-        onChange?()
+        announce()
     }
 
     func skipBack() { seek(to: position - Double(settings.skipBack)) }
@@ -166,7 +168,7 @@ final class Player {
         speed = min(max(0.5, (value * 20).rounded() / 20), maxSpeed)
         library.setSpeed(speed, for: item)
         engine?.setSpeed(speed)
-        onChange?()
+        announce()
     }
 
     func next() {
@@ -195,7 +197,7 @@ final class Player {
         upNext = []
         saveQueue()
         library.saveNow()
-        onChange?()
+        announce()
     }
 
     // MARK: Queue
@@ -312,7 +314,7 @@ final class Player {
             RunLoop.main.add(timer, forMode: .common)
             ticker = timer
         }
-        onChange?()
+        announce()
     }
 
     private func tick() {
@@ -348,17 +350,18 @@ final class Player {
             if isPlaying, step > 0, step < 5 { library.addListening(step / speed) }
             position = time
             if Date.now.timeIntervalSince(lastSave) > 10 { rememberCurrent() }
+            if isPlaying, Date.now.timeIntervalSince(lastAnnouncement) > 60 { announce() }
         case .duration(let length):
             guard abs(length - duration) > 0.5 else { return }
             duration = length
             library.update(currentID) { $0.duration = length }
-            onChange?()
+            announce()
         case .playing(let playing):
             guard playing != isPlaying else { return }
             // The system paused it: a call, another app, or headphones pulled out.
             isPlaying = playing
             if playing { isResting = false; if let item { willPlay?(item) } } else { pausedAt = .now; rememberCurrent() }
-            onChange?()
+            announce()
         case .buffering(let waiting):
             guard waiting != isBuffering else { return }
             isBuffering = waiting
@@ -371,7 +374,7 @@ final class Player {
             // Load afresh on the next try.
             engine = nil
             source.unload()
-            onChange?()
+            announce()
         }
     }
 
@@ -380,7 +383,7 @@ final class Player {
             position = 0
             engine?.seek(to: 0)
             engine?.play()
-            onChange?()
+            announce()
             return
         }
         isPlaying = false
@@ -408,6 +411,11 @@ final class Player {
         engine = nil
         isResting = true
         library.saveNow()
+        announce()
+    }
+
+    private func announce() {
+        lastAnnouncement = .now
         onChange?()
     }
 

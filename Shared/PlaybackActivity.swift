@@ -28,6 +28,16 @@ struct PlaybackAttributes: ActivityAttributes {
             return updatedAt.addingTimeInterval(-position / speed)...updatedAt.addingTimeInterval((duration - position) / speed)
         }
 
+        /// What to show when the app stopped reporting while it was playing.
+        var halted: ContentState {
+            var state = self
+            if isPlaying, duration > 0 { state.position = min(duration, position + Date.now.timeIntervalSince(updatedAt) * speed) }
+            state.isPlaying = false
+            state.sleepEnd = nil
+            state.sleepNote = nil
+            return state
+        }
+
         var progress: Double { duration > 0 ? min(1, max(0, position / duration)) : 0 }
 
         var sleepSpan: ClosedRange<Date>? {

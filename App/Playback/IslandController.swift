@@ -31,9 +31,8 @@ final class IslandController {
         guard let item = player.item, wantsCard(for: item) else { end(); return }
         if coverFor != item.id { loadCover(of: item) }
         let state = cardState(for: item)
-        // After the item should have ended without news from the app, the card is out of date.
-        let left = player.duration > 0 ? (player.duration - player.position) / player.speed : 3600
-        let content = ActivityContent(state: state, staleDate: player.isPlaying ? .now.addingTimeInterval(left + 60) : nil)
+        // The player reports every minute. When that stops, the app was closed or crashed, and the card shows a pause.
+        let content = ActivityContent(state: state, staleDate: player.isPlaying ? .now.addingTimeInterval(150) : nil)
 
         if let activity, activity.activityState == .active || activity.activityState == .stale {
             enqueue { await activity.update(content) }

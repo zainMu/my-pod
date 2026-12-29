@@ -11,12 +11,12 @@ struct IslandBundle: WidgetBundle {
 struct PlaybackLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PlaybackAttributes.self) { context in
-            LockScreenCard(state: context.state)
+            LockScreenCard(state: context.isStale ? context.state.halted : context.state)
                 .environment(\.layoutDirection, .rightToLeft)
                 .activityBackgroundTint(.black.opacity(0.45))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            let state = context.state
+            let state = context.isStale ? context.state.halted : context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Thumbnail(data: state.cover, side: 48).padding(.leading, 4) }
                 DynamicIslandExpandedRegion(.trailing) { SleepBadge(state: state).padding(.trailing, 4) }
@@ -29,7 +29,7 @@ struct PlaybackLiveActivity: Widget {
                     .padding(.top, 6)
                 }
             } compactLeading: {
-                Thumbnail(data: state.cover, side: 24)
+                Thumbnail(data: state.cover, side: 24).padding(.leading, 4)
             } compactTrailing: {
                 if let span = state.sleepSpan {
                     HStack(spacing: 3) {
