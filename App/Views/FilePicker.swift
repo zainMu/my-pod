@@ -15,9 +15,6 @@ struct FilePicker: UIViewControllerRepresentable {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: !isFolder)
         picker.allowsMultipleSelection = true
         picker.delegate = context.coordinator
-        #if DEBUG
-        if let start = Demo.value("-from") { picker.directoryURL = URL(filePath: start) }
-        #endif
         return picker
     }
 

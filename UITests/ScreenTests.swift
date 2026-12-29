@@ -119,19 +119,30 @@ final class OnlineTests: ScreenTests {
     }
 }
 
-/// Adds recordings through the Files app. The workflow puts them there and says where in `FILES`.
+/// Adds recordings through the Files app. The workflow puts them there, in "نظرية التطور", and says so in `FILES`.
 final class FilesTests: ScreenTests {
+    /// A file or folder in the Files window, by the start of its name.
+    private func entry(_ name: String) -> XCUIElement {
+        app.cells.matching(NSPredicate(format: "label BEGINSWITH %@ OR identifier BEGINSWITH %@", name, name)).firstMatch
+    }
+
+    /// Opens the Files window and goes to the recordings.
     private func openFiles(_ button: String) throws {
-        let folder = ProcessInfo.processInfo.environment["FILES"] ?? ""
-        try XCTSkipIf(folder.isEmpty, "no recordings in the Files app")
-        launch("-from", folder)
+        try XCTSkipIf(ProcessInfo.processInfo.environment["FILES"] == nil, "no recordings in the Files app")
+        launch()
         tab("مكتبتي")
         app.buttons["إضافة"].firstMatch.tap()
         app.buttons[button].firstMatch.tap()
+        // It starts in the app's own folder, or where it was left.
+        let back = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["BackButton"]
+        for _ in 0..<4 where !entry("نظرية التطور").waitForExistence(timeout: 6) {
+            if entry("On My iPhone").exists { entry("On My iPhone").tap() } else if back.exists { back.tap() }
+        }
+        entry("نظرية التطور").tap()
     }
 
     private func finish(_ name: String) {
-        app.buttons["Open"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label IN {'Open', 'فتح'}")).firstMatch.tap()
         XCTAssert(app.staticTexts["أُضيف 3 ملفات."].waitForExistence(timeout: 20), "the files must be added")
         app.buttons["حسنًا"].firstMatch.tap()
         let folder = app.buttons.matching(NSPredicate(format: "label CONTAINS 'نظرية التطور'")).firstMatch
@@ -142,9 +153,8 @@ final class FilesTests: ScreenTests {
     func testAddingFiles() throws {
         try openFiles("ملفات")
         for number in ["01", "02", "03"] {
-            let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@ OR identifier BEGINSWITH %@", number, number)).firstMatch
-            XCTAssert(file.waitForExistence(timeout: 30), "\(number) must be in the list")
-            file.tap()
+            XCTAssert(entry(number).waitForExistence(timeout: 30), "\(number) must be in the list")
+            entry(number).tap()
         }
         picture("25-picker")
         finish("26-added")
@@ -152,8 +162,8 @@ final class FilesTests: ScreenTests {
 
     func testAddingAFolder() throws {
         try openFiles("مجلد كامل")
-        XCTAssert(app.buttons["Open"].firstMatch.waitForExistence(timeout: 30))
-        sleep(2); picture("27-folder")
+        XCTAssert(entry("01").waitForExistence(timeout: 30))
+        picture("27-folder")
         finish("28-added")
     }
 }

@@ -55,6 +55,16 @@ jobs:
           xcodebuild build-for-testing -project MyPod.xcodeproj -scheme MyPod -destination "id=$PHONE" -derivedDataPath build $FLAGS 2>&1 \
             | tee build.log | grep -E 'error:|BUILD' || { tail -60 build.log; exit 1; }
           xcrun simctl bootstatus "$PHONE" -b | tail -1
+      # The Files app makes its storage when it first opens. FilesTests picks these recordings from it.
+      - name: Recordings
+        run: |
+          PHONE=${TARGET#id=}
+          xcrun simctl launch "$PHONE" com.apple.DocumentsApp; sleep 6; xcrun simctl terminate "$PHONE" com.apple.DocumentsApp
+          for d in "$HOME/Library/Developer/CoreSimulator/Devices/$PHONE/data/Containers/Shared/AppGroup"/*; do
+            if [ "$(plutil -extract MCMMetadataIdentifier raw "$d/.com.apple.mobile_container_manager.metadata.plist")" = group.com.apple.FileProvider.LocalStorage ]; then STORE="$d/File Provider Storage"; fi
+          done
+          python3 .github/recordings.py "$STORE/نظرية التطور"
+          echo "TEST_RUNNER_FILES=$STORE/نظرية التطور" >> "$GITHUB_ENV"
       - name: Unit tests
         run: |
           set -o pipefail
