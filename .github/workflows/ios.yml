@@ -37,8 +37,14 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: MY-Pod-ipa, path: MY-Pod.ipa }
 
-  # One machine runs all the tests, because macOS machines are scarce and a job that waits 15 minutes for one is dropped.
+  # Two machines share the tests. No more, because macOS machines are scarce and a job that waits 15 minutes for one is dropped.
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: listening, tests: '-only-testing:MyPodUITests/ListeningTests -only-testing:MyPodUITests/PageTests -only-testing:MyPodUITests/PlaylistTests' }
+          - { part: files, tests: '-only-testing:MyPodUITests/SelectionTests -only-testing:MyPodUITests/FilesTests' }
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -57,6 +63,7 @@ jobs:
           xcrun simctl bootstatus "$PHONE" -b | tail -1
       # The Files app makes its storage when it first opens. FilesTests picks these recordings from it.
       - name: Recordings
+        if: matrix.part == 'files'
         run: |
           PHONE=${TARGET#id=}
           xcrun simctl launch "$PHONE" com.apple.DocumentsApp; sleep 6; xcrun simctl terminate "$PHONE" com.apple.DocumentsApp
@@ -66,6 +73,7 @@ jobs:
           python3 .github/recordings.py "$STORE/نظرية التطور"
           echo "TEST_RUNNER_FILES=$STORE/نظرية التطور" >> "$GITHUB_ENV"
       - name: Unit tests
+        if: matrix.part == 'listening'
         run: |
           set -o pipefail
           xcodebuild test-without-building -project MyPod.xcodeproj -scheme MyPod -destination "$TARGET" -derivedDataPath build \
@@ -76,7 +84,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test-without-building -project MyPod.xcodeproj -scheme MyPod -destination "$TARGET" -derivedDataPath build \
-            -only-testing:MyPodUITests -resultBundlePath Results.xcresult -parallel-testing-enabled NO \
+            ${{ matrix.tests }} -resultBundlePath Results.xcresult -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 240 2>&1 \
             | tee screens.log | grep -E 'error:|Test Case.*(passed|failed)|TEST' || { tail -80 screens.log; exit 1; }
       - name: Pictures
@@ -97,4 +105,4 @@ jobs:
           PY
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: screens, path: screens }
+        with: { name: "screens-${{ matrix.part }}", path: screens }
