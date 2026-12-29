@@ -168,15 +168,22 @@ final class PlaylistTests: ScreenTests {
         sleep(1); picture("33-playlist")
         XCTAssertEqual(titles(), ["01", "02", "03"])
 
-        // Drag the last one to the top.
         app.buttons["ترتيب"].firstMatch.tap(); sleep(1)
         picture("34-order")
-        let last = app.cells.containing(.staticText, identifier: "03 العناوين والتوجيه").firstMatch
-        let first = app.cells.containing(.staticText, identifier: "01 مقدمة في الشبكات").firstMatch
-        // The handle is at the end of the line, which is on the left in Arabic.
-        func handle(_ cell: XCUIElement, _ y: Double) -> XCUICoordinate { cell.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: y)) }
-        handle(last, 0.5).press(forDuration: 0.6, thenDragTo: handle(first, 0.1), withVelocity: .slow, thenHoldForDuration: 0.5)
-        sleep(1); picture("35-moved")
+        /// Drags a line by its handle. 0 is the top edge of the other line, 1 its bottom edge.
+        func drag(_ name: String, to other: String, _ y: Double) {
+            func handle(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS 'ترتيب' AND label CONTAINS %@", name)).firstMatch }
+            let line = app.cells.containing(.staticText, identifier: other).firstMatch
+            handle(name).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.6, thenDragTo: line.coordinate(withNormalizedOffset: CGVector(dx: 0.073, dy: y)), withVelocity: .slow, thenHoldForDuration: 0.5)
+            sleep(1)
+        }
+        drag("02 طبقات النموذج المرجعي", to: "01 مقدمة في الشبكات", 0.3)
+        XCTAssertEqual(titles(), ["02", "01", "03"])
+        drag("02 طبقات النموذج المرجعي", to: "01 مقدمة في الشبكات", 0.7)
+        XCTAssertEqual(titles(), ["01", "02", "03"])
+        drag("03 العناوين والتوجيه", to: "01 مقدمة في الشبكات", 0.3)
+        picture("35-moved")
         XCTAssertEqual(titles(), ["03", "01", "02"])
         app.buttons["تم"].firstMatch.tap(); sleep(1)
 
