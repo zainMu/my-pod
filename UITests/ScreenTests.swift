@@ -23,6 +23,9 @@ class ScreenTests: XCTestCase {
         XCTAssert(app.buttons["closePlayer"].waitForNonExistence(timeout: 8), "the player must close")
     }
 
+    /// A line of a list, by the start of its text.
+    func row(_ name: String) -> XCUIElement { app.cells.containing(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
+
     func tab(_ name: String) { app.tabBars.buttons[name].firstMatch.tap() }
 }
 
@@ -67,15 +70,16 @@ final class ListeningTests: ScreenTests {
 
         closePlayer()
 
-        // The Dynamic Island: small first, then open.
+        // Only the player of iOS shows outside the app.
         XCUIDevice.shared.press(.home); sleep(6)
-        picture("10-island")
+        picture("10-outside")
         let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        phone.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.03)).press(forDuration: 1.5); sleep(1)
-        picture("11-island-open")
+        phone.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0)).press(forDuration: 0.05, thenDragTo: phone.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9)))
+        sleep(2)
+        picture("11-lock-screen")
     }
 
-    /// Swiping the app away in the app switcher has to end it at once and take its card with it.
+    /// Swiping the app away in the app switcher has to end it at once.
     func testSwipingAway() {
         launch("-play")
         XCTAssert(app.buttons["continue"].waitForExistence(timeout: 20))
@@ -168,7 +172,7 @@ final class PlaylistTests: ScreenTests {
         sleep(1); picture("33-playlist")
         XCTAssertEqual(titles(), ["01", "02", "03"])
 
-        app.buttons["ترتيب"].firstMatch.tap(); sleep(1)
+        app.buttons["تعديل"].firstMatch.tap(); sleep(1)
         picture("34-order")
         /// Drags a line by its handle. 0 is the top edge of the other line, 1 its bottom edge.
         func drag(_ name: String, to other: String, _ y: Double) {
@@ -215,6 +219,129 @@ final class PlaylistTests: ScreenTests {
         tab("قوائم التشغيل")
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'مراجعة'")).firstMatch.waitForExistence(timeout: 8))
         picture("38-made")
+    }
+}
+
+/// Does something with several files at once.
+final class SelectionTests: ScreenTests {
+    private func choose(_ button: String, _ choice: String) {
+        app.buttons[button].firstMatch.tap()
+        let line = app.buttons[choice].firstMatch
+        XCTAssert(line.waitForExistence(timeout: 8), "\(choice) must be in the menu"); sleep(1)
+        if choice == "مجلد جديد" { picture("41-folders") }
+        line.tap()
+    }
+
+    private func expectTitle(_ title: String) { XCTAssert(app.navigationBars[title].waitForExistence(timeout: 8), "the title must be \(title)") }
+
+    private func expect(_ name: String, holds count: String) {
+        let line = app.cells.containing(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", name, count)).firstMatch
+        XCTAssert(line.waitForExistence(timeout: 8), "\(name) must hold \(count)")
+    }
+
+    private func name(_ text: String) {
+        let field = app.alerts.textFields.firstMatch
+        XCTAssert(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText(text)
+        app.alerts.buttons["حفظ"].tap()
+    }
+
+    func testPlaylistsAndFolders() {
+        launch()
+        tab("مكتبتي")
+        XCTAssert(row("كتاب الأيام").waitForExistence(timeout: 20))
+        app.buttons["تحديد"].firstMatch.tap()
+        expectTitle("حدّد الملفات")
+        XCTAssertFalse(app.buttons["removeChosen"].firstMatch.isEnabled)
+        // A folder stands for its files.
+        row("كتاب الأيام").tap()
+        row("ملاحظات اجتماع الثلاثاء").tap()
+        expectTitle("3 ملفات"); sleep(1)
+        picture("40-chosen")
+        choose("إضافة لقائمة", "قبل النوم")
+        expectTitle("مكتبتي")
+        tab("قوائم التشغيل")
+        expect("قبل النوم", holds: "5 ملفات")
+
+        tab("مكتبتي")
+        app.buttons["تحديد"].firstMatch.tap()
+        row("مقابلة عن العمل الحر").tap()
+        row("ملاحظات اجتماع الثلاثاء").tap()
+        expectTitle("ملفان")
+        choose("نقل لمجلد", "مجلد جديد")
+        name("متفرقات")
+        expect("متفرقات", holds: "ملفان"); sleep(1)
+        picture("42-moved")
+
+        // Moving everything away closes the folder.
+        row("متفرقات").tap()
+        expectTitle("متفرقات")
+        app.buttons["تحديد"].firstMatch.tap()
+        app.buttons["تحديد الكل"].firstMatch.tap()
+        expectTitle("ملفان"); sleep(1)
+        picture("43-folder")
+        choose("نقل لمجلد", "كتاب الأيام")
+        expectTitle("مكتبتي")
+        expect("كتاب الأيام", holds: "4 ملفات")
+        XCTAssertFalse(row("متفرقات").exists)
+        tab("قوائم التشغيل")
+        expect("قبل النوم", holds: "5 ملفات")
+    }
+
+    func testDeletingAndMovingWhilePlaying() {
+        launch("-play")
+        XCTAssert(app.buttons["continue"].waitForExistence(timeout: 20))
+        tab("مكتبتي")
+        row("محاضرات الشبكات").tap()
+        expectTitle("محاضرات الشبكات")
+        app.buttons["تحديد"].firstMatch.tap()
+        row("02 طبقات النموذج المرجعي").tap()
+        row("03 العناوين والتوجيه").tap()
+        expectTitle("ملفان")
+        app.buttons["removeChosen"].firstMatch.tap()
+        let delete = app.buttons.matching(NSPredicate(format: "label == 'حذف' AND identifier != 'removeChosen'")).firstMatch
+        XCTAssert(delete.waitForExistence(timeout: 8)); sleep(1)
+        picture("44-delete")
+        delete.tap()
+        expectTitle("محاضرات الشبكات")
+        XCTAssert(row("02 طبقات النموذج المرجعي").waitForNonExistence(timeout: 8))
+        XCTAssert(row("01 مقدمة في الشبكات").exists)
+
+        app.buttons["تحديد"].firstMatch.tap()
+        row("01 مقدمة في الشبكات").tap()
+        expectTitle("ملف واحد")
+        choose("نقل لمجلد", "مجلد جديد")
+        name("شبكات")
+        expect("شبكات", holds: "ملف واحد")
+        // It still plays, from where it was.
+        app.buttons["miniPlayer"].firstMatch.tap()
+        let scrubber = app.otherElements["scrubber"].firstMatch
+        XCTAssert(scrubber.waitForExistence(timeout: 8)); sleep(2)
+        picture("45-still-playing")
+        let before = scrubber.value as? String
+        let minute = before?.split(separator: ":").first.flatMap { Int($0) } ?? 0
+        XCTAssertGreaterThanOrEqual(minute, 5, "it started at 5:12 and is at \(before ?? "nothing")")
+        sleep(3)
+        XCTAssertNotEqual(before, scrubber.value as? String, "it must go on playing")
+    }
+
+    func testRemovingFromAPlaylist() {
+        launch()
+        tab("قوائم التشغيل")
+        XCTAssert(row("قبل النوم").waitForExistence(timeout: 20))
+        row("قبل النوم").tap()
+        app.buttons["تعديل"].firstMatch.tap()
+        row("الفصل الثاني").tap()
+        row("مقابلة عن العمل الحر").tap()
+        expectTitle("ملفان"); sleep(1)
+        picture("46-playlist")
+        app.buttons["removeChosen"].firstMatch.tap()
+        expectTitle("قبل النوم")
+        XCTAssert(row("الفصل الثاني").waitForNonExistence(timeout: 8))
+        XCTAssert(row("02 طبقات النموذج المرجعي").exists)
+        tab("مكتبتي")
+        XCTAssert(row("مقابلة عن العمل الحر").waitForExistence(timeout: 8), "the file itself stays")
     }
 }
 

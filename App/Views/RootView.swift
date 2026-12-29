@@ -23,7 +23,7 @@ struct RootView: View {
                 .navigationTransition(.zoom(sourceID: "player", in: stage))
         }
         .alert("MY Pod", isPresented: notice, presenting: message) { _ in Button("حسنًا") {} } message: { Text($0) }
-        .modifier(PlaylistNaming(overPlayer: false))
+        .modifier(NameQuestion(overPlayer: false))
         .preferredColorScheme(model.settings.appearance.scheme)
     }
 

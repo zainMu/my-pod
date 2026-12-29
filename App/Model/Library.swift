@@ -73,6 +73,24 @@ final class Library {
         saveSoon()
     }
 
+    /// Puts moved files, by their old ids, in the place of the old ones.
+    func replace(_ moved: [String: MediaItem]) {
+        for (id, item) in moved {
+            if !item.collection.isEmpty, speeds[item.speedKey] == nil { speeds[item.speedKey] = items[id].flatMap(speed(for:)) }
+            items[id] = nil
+        }
+        for item in moved.values { items[item.id] = item }
+        if playlists.contains(where: { $0.items.contains { moved[$0] != nil } }) {
+            playlists = playlists.map { list in
+                var list = list
+                list.items = list.items.map { moved[$0]?.id ?? $0 }
+                return list
+            }
+        }
+        if let id = sleepRecord?.itemID, let item = moved[id] { sleepRecord?.itemID = item.id }
+        saveNow()
+    }
+
     // MARK: Playlists
 
     func playlist(_ id: UUID) -> Playlist? { playlists.first { $0.id == id } }

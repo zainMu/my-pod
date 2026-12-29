@@ -24,7 +24,7 @@ final class SleepTimer {
     private(set) var remaining: Double = 0
     private(set) var total: Double = 0
     private(set) var startPosition: Double = 0
-    private(set) var itemID: String?
+    var itemID: String?
 
     static let fadeLength: Double = 30
     @ObservationIgnored var fades = true

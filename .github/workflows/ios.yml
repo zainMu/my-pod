@@ -31,8 +31,8 @@ jobs:
         run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/MyPod.app Payload/
-          plutil -p Payload/MyPod.app/Info.plist | grep -E 'Identifier|Version|CFBundleIcon|LiveActivities|audio'
-          ls Payload/MyPod.app Payload/MyPod.app/PlugIns
+          plutil -p Payload/MyPod.app/Info.plist | grep -E 'Identifier|Version|CFBundleIcon|audio'
+          ls Payload/MyPod.app
           zip -qry MY-Pod.ipa Payload
       - uses: actions/upload-artifact@v7
         with: { name: MY-Pod-ipa, path: MY-Pod.ipa }

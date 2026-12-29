@@ -2,17 +2,6 @@ import Foundation
 import Observation
 import SwiftUI
 
-enum IslandChoice: String, CaseIterable {
-    case playing, sleepOnly, off
-    var name: String {
-        switch self {
-        case .playing: "أثناء التشغيل"
-        case .sleepOnly: "مع مؤقت النوم فقط"
-        case .off: "إيقاف"
-        }
-    }
-}
-
 enum Appearance: String, CaseIterable {
     case system, light, dark
     var name: String {
@@ -45,7 +34,6 @@ final class AppSettings {
     var sleepMinutes: Int { didSet { store.set(sleepMinutes, forKey: "sleepMinutes") } }
     var sleepFade: Bool { didSet { store.set(sleepFade, forKey: "sleepFade") } }
     var shakeToExtend: Bool { didSet { store.set(shakeToExtend, forKey: "shakeToExtend") } }
-    var island: IslandChoice { didSet { store.set(island.rawValue, forKey: "island") } }
     var appearance: Appearance { didSet { store.set(appearance.rawValue, forKey: "appearance") } }
 
     @ObservationIgnored private let store: UserDefaults
@@ -65,7 +53,6 @@ final class AppSettings {
         sleepMinutes = store.integer(forKey: "sleepMinutes")
         sleepFade = store.bool(forKey: "sleepFade")
         shakeToExtend = store.bool(forKey: "shakeToExtend")
-        island = IslandChoice(rawValue: store.string(forKey: "island") ?? "") ?? .playing
         appearance = Appearance(rawValue: store.string(forKey: "appearance") ?? "") ?? .system
     }
 }

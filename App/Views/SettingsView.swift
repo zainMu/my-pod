@@ -27,11 +27,6 @@ struct SettingsView: View {
                     Toggle("خفض الصوت تدريجيًا", isOn: $settings.sleepFade)
                     Toggle("هزّ الهاتف للتمديد 10 دقائق", isOn: $settings.shakeToExtend)
                 }
-                Section {
-                    Picker("Dynamic Island", selection: $settings.island) {
-                        ForEach(IslandChoice.allCases, id: \.self) { Text($0.name) }
-                    }
-                } footer: { Text("على الأجهزة التي بلا Dynamic Island تظهر البطاقة على شاشة القفل.") }
                 Section("المظهر") {
                     Picker("المظهر", selection: $settings.appearance) {
                         ForEach(Appearance.allCases, id: \.self) { Text($0.name) }
@@ -47,7 +42,6 @@ struct SettingsView: View {
             .navigationTitle("الإعدادات").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم", systemImage: "checkmark") { dismiss() } } }
             .onChange(of: settings.voiceBoost) { model.applyVoiceBoost() }
-            .onChange(of: settings.island) { model.refreshIsland() }
         }
         .environment(\.layoutDirection, .rightToLeft)
         .preferredColorScheme(settings.appearance.scheme)

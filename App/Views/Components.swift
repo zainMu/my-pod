@@ -152,34 +152,39 @@ struct ItemRow: View {
     var showsAuthor = true
     let play: () -> Void
     @Environment(Player.self) private var player
+    @Environment(\.editMode) private var editMode
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button(action: play) {
-                HStack(spacing: 12) {
-                    Cover(item, corner: 10).frame(width: 56)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title).font(.body.weight(.medium)).lineLimit(2)
-                            .foregroundStyle(item.isFinished ? .secondary : .primary)
-                        HStack(spacing: 5) {
-                            if player.currentID == item.id { PlayingMark(isPlaying: player.isPlaying) }
-                            if item.isFinished { Image(systemName: "checkmark.circle.fill").accessibilityLabel("مكتمل") }
-                            Text(details).lineLimit(1)
-                        }
-                        .font(.footnote).foregroundStyle(.secondary)
-                        if item.isStarted, item.duration > 0 { ProgressLine(value: item.progress).frame(maxWidth: 140) }
-                    }
-                    Spacer(minLength: 0)
+        // While files are being chosen, a tap has to reach the list.
+        if editMode?.wrappedValue.isEditing == true { face } else {
+            HStack(spacing: 12) {
+                Button(action: play) { face }.buttonStyle(.plain)
+                Menu { ItemActions(items: [item]) } label: {
+                    Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(.rect)
                 }
-                .contentShape(.rect)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("خيارات \(item.title)")
             }
-            .buttonStyle(.plain)
-            Menu { ItemActions(item: item) } label: {
-                Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(.rect)
-            }
-            .foregroundStyle(.secondary)
-            .accessibilityLabel("خيارات \(item.title)")
         }
+    }
+
+    private var face: some View {
+        HStack(spacing: 12) {
+            Cover(item, corner: 10).frame(width: 56)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title).font(.body.weight(.medium)).lineLimit(2)
+                    .foregroundStyle(item.isFinished ? .secondary : .primary)
+                HStack(spacing: 5) {
+                    if player.currentID == item.id { PlayingMark(isPlaying: player.isPlaying) }
+                    if item.isFinished { Image(systemName: "checkmark.circle.fill").accessibilityLabel("مكتمل") }
+                    Text(details).lineLimit(1)
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+                if item.isStarted, item.duration > 0 { ProgressLine(value: item.progress).frame(maxWidth: 140) }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
     }
 
     private var details: String {
@@ -191,28 +196,46 @@ struct ItemRow: View {
     }
 }
 
-/// The menu of an item, the same everywhere.
+/// What can be done with one file or several, the same everywhere.
 struct ItemActions: View {
-    let item: MediaItem
+    let items: [MediaItem]
+    /// The bar under chosen files has its own buttons for playlists, folders and deleting.
+    var isInBar = false
+    var done: () -> Void = {}
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
 
     var body: some View {
-        Button("تشغيل بعد الحالي", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(item) }
-        Button("إضافة إلى الانتظار", systemImage: "text.append") { player.addToQueue(item) }
-        PlaylistMenu(items: [item])
+        Button("تشغيل بعد الحالي", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(items); done() }
+        Button("إضافة إلى الانتظار", systemImage: "text.append") { player.addToQueue(items); done() }
+        if !isInBar {
+            PlaylistMenu(items: items)
+            Menu("نقل إلى مجلد", systemImage: "folder") { FolderChoices(items: items) }
+        }
         Divider()
-        if item.mode == .podcast {
-            Button(item.isFinished ? "وضع علامة غير مسموع" : "وضع علامة مسموع", systemImage: item.isFinished ? "circle" : "checkmark.circle") {
-                library.update(item.id) { $0.isFinished.toggle(); $0.position = 0 }
+        if items.count == 1 {
+            Button("تغيير الاسم", systemImage: "pencil") { model.askForName(.file(items[0]), then: done) }
+        }
+        let podcasts = items.filter { $0.mode == .podcast }
+        if !podcasts.isEmpty {
+            let areHeard = podcasts.allSatisfy(\.isFinished)
+            Button(areHeard ? "وضع علامة غير مسموع" : "وضع علامة مسموع", systemImage: areHeard ? "circle" : "checkmark.circle") {
+                podcasts.forEach { library.update($0.id) { $0.isFinished = !areHeard; $0.position = 0 } }
+                done()
             }
         }
-        let other: ListenMode = item.mode == .podcast ? .music : .podcast
-        Button("نقل إلى \(other.name)", systemImage: other == .music ? "music.note" : "mic") { library.update(item.id) { $0.mode = other } }
-        ShareLink("مشاركة", item: item.url)
-        Divider()
-        Button("حذف الملف", systemImage: "trash", role: .destructive) { model.delete(item) }
+        ForEach(ListenMode.allCases.filter { mode in items.contains { $0.mode != mode } }, id: \.self) { mode in
+            Button("نقل إلى \(mode.name)", systemImage: mode == .music ? "music.note" : "mic") {
+                items.forEach { library.update($0.id) { $0.mode = mode } }
+                done()
+            }
+        }
+        ShareLink("مشاركة", items: items.map(\.url))
+        if !isInBar {
+            Divider()
+            Button("حذف الملف", systemImage: "trash", role: .destructive) { model.delete(items) }
+        }
     }
 }
 

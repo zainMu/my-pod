@@ -2,8 +2,7 @@ import Foundation
 import Observation
 import SwiftUI
 
-/// The one place that decides what plays. Views, the lock screen, the Dynamic Island and
-/// the sleep timer all go through it.
+/// The one place that decides what plays. Views, the player of iOS and the sleep timer all go through it.
 @MainActor @Observable
 final class Player {
     enum RepeatMode: String, CaseIterable { case off, all, one }
@@ -16,8 +15,6 @@ final class Player {
     private(set) var speed: Double = 1
     private(set) var upNext: [String] = []
     private(set) var isShuffled = false
-    /// Nothing is going on: nothing was started yet, the queue ran out, or the sleep timer stopped it.
-    private(set) var isResting = true
     var repeatMode = RepeatMode.off
     var problem: String?
 
@@ -25,8 +22,8 @@ final class Player {
 
     @ObservationIgnored let library: Library
     @ObservationIgnored let settings: AppSettings
-    /// Called when the lock screen and the Dynamic Island need to hear about a change, and every
-    /// minute while playing, so that they can tell a silent app from one that is gone.
+    /// Called when the player of iOS needs to hear about a change, and every minute while playing,
+    /// so that its clock does not drift.
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var lastAnnouncement = Date.distantPast
     @ObservationIgnored var willPlay: ((MediaItem) -> Void)?
@@ -103,7 +100,6 @@ final class Player {
         pausedAt = nil
         problem = nil
         isPlaying = autoplay
-        isResting = false
         ignoreTimeUntil = .distantPast
         if autoplay { willPlay?(item) }
         engine.load(EngineRequest(url: item.url, start: position, speed: speed, isMusic: item.mode == .music, autoplay: autoplay))
@@ -130,7 +126,6 @@ final class Player {
         }
         pausedAt = nil
         isPlaying = true
-        isResting = false
         willPlay?(item)
         engine.play()
         announce()
@@ -201,8 +196,14 @@ final class Player {
 
     var queue: [MediaItem] { upNext.compactMap { library.items[$0] } }
 
-    func playNext(_ item: MediaItem) { enqueue(item, at: 0) }
-    func addToQueue(_ item: MediaItem) { enqueue(item, at: upNext.count) }
+    func playNext(_ items: [MediaItem]) {
+        var items = items
+        // With nothing in the player the first one goes there.
+        if currentID == nil, !items.isEmpty { enqueue(items.removeFirst(), at: 0) }
+        items.reversed().forEach { enqueue($0, at: 0) }
+    }
+
+    func addToQueue(_ items: [MediaItem]) { items.forEach { enqueue($0, at: upNext.count) } }
 
     private func enqueue(_ item: MediaItem, at index: Int) {
         if library.items[item.id] == nil { library.put(item) }
@@ -254,6 +255,24 @@ final class Player {
         history.removeAll { $0 == id }
         wholeList.removeAll { $0 == id }
         saveQueue()
+    }
+
+    /// Files that went to another folder have new ids.
+    func filesMoved(_ ids: [String: String]) {
+        func now(_ id: String) -> String { ids[id] ?? id }
+        upNext = upNext.map(now)
+        history = history.map(now)
+        wholeList = wholeList.map(now)
+        sleep.itemID = sleep.itemID.map(now)
+        if let old = currentID, now(old) != old {
+            currentID = now(old)
+            // The engine still reads the file at its old place.
+            if isLoaded, let item {
+                engine.load(EngineRequest(url: item.url, start: position, speed: speed, isMusic: item.mode == .music, autoplay: isPlaying))
+            }
+        }
+        saveQueue()
+        announce()
     }
 
     // MARK: Bookmarks
@@ -331,7 +350,6 @@ final class Player {
                 itemID: currentID, startPosition: sleep.itemID == currentID ? sleep.startPosition : 0,
                 stopPosition: position, date: .now)
         }
-        isResting = true
         pause()
         cancelSleep()
     }
@@ -362,7 +380,7 @@ final class Player {
             guard playing != isPlaying else { return }
             // The system paused it: a call, another app, or headphones pulled out.
             isPlaying = playing
-            if playing { isResting = false; if let item { willPlay?(item) } } else { pausedAt = .now; rememberCurrent() }
+            if playing { if let item { willPlay?(item) } } else { pausedAt = .now; rememberCurrent() }
             announce()
         case .buffering(let waiting):
             guard waiting != isBuffering else { return }
@@ -410,7 +428,6 @@ final class Player {
     /// Nothing follows. The finished item stays in view, ready to start again.
     private func endOfQueue() {
         unload()
-        isResting = true
         library.saveNow()
         announce()
     }

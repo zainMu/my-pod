@@ -50,7 +50,7 @@ struct PlayerView: View {
             palette = await ArtworkStore.shared.palette(for: item)
         }
         .sensoryFeedback(.success, trigger: bookmarks)
-        .modifier(PlaylistNaming(overPlayer: true))
+        .modifier(NameQuestion(overPlayer: true))
     }
 
     private func topBar(_ item: MediaItem) -> some View {
@@ -60,7 +60,7 @@ struct PlayerView: View {
             Spacer()
             if !item.collection.isEmpty { Text(item.collection).font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
             Spacer()
-            Menu("خيارات", systemImage: "ellipsis") { ItemActions(item: item) }
+            Menu("خيارات", systemImage: "ellipsis") { ItemActions(items: [item]) }
         }
         .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
         .padding(.top, 6)

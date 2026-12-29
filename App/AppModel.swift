@@ -14,14 +14,16 @@ final class AppModel {
     var tab = AppTab.home
     var isPlayerShown = false
     var notice: String?
-    /// The playlist that is being named, new or not, and what was typed so far.
-    var naming: Playlist?
-    var playlistName = ""
+    /// What is being named, new or not, and what was typed so far.
+    enum Naming { case playlist(Playlist), folder(String, of: [MediaItem]), file(MediaItem) }
+    private(set) var naming: Naming?
+    var isNaming = false
+    var typedName = ""
+    @ObservationIgnored private var whenNamed: () -> Void = {}
     /// The playlist page that is open.
     var openPlaylists: [UUID] = []
 
     @ObservationIgnored private let controls: SystemControls
-    @ObservationIgnored private let island: IslandController
 
     init() {
         let settings = AppSettings()
@@ -29,20 +31,18 @@ final class AppModel {
         let library = Library()
         let player = Player(library: library, settings: settings, engine: AudioEngine())
         let controls = SystemControls(player: player)
-        let island = IslandController(player: player)
         self.settings = settings
         self.library = library
         self.player = player
         self.controls = controls
-        self.island = island
         files = FileLibrary(library: library)
         player.willPlay = { controls.prepareSession(for: $0) }
-        player.onChange = { controls.update(); island.update() }
+        player.onChange = { controls.update() }
+        files.didMove = { player.filesMoved($0) }
         applyVoiceBoost()
     }
 
     func applyVoiceBoost() { VoiceBoost.gain = settings.voiceBoost ? VoiceBoost.boosted : 1 }
-    func refreshIsland() { island.update() }
 
     // MARK: Playing
 
@@ -61,16 +61,42 @@ final class AppModel {
         files.delete(item)
     }
 
-    // MARK: Playlists
+    func delete(_ items: [MediaItem]) { items.forEach(delete) }
 
-    func askForName(of playlist: Playlist) {
-        playlistName = playlist.name
-        naming = playlist
+    /// Puts files in a folder, or outside all folders when it has no name.
+    func move(_ items: [MediaItem], to folder: String) {
+        Task {
+            let failed = await files.move(items, to: folder)
+            if failed > 0 { notice = "لم يُنقل \(Format.files(failed))." }
+        }
     }
 
-    func save(_ playlist: Playlist, named name: String) {
+    // MARK: Names
+
+    /// Asks for a name, starting with the one it has. `then` runs once it is saved.
+    func askForName(_ naming: Naming, then: @escaping () -> Void = {}) {
+        typedName = switch naming {
+        case .playlist(let playlist): playlist.name
+        case .file(let item): item.title
+        case .folder(let name, _): name
+        }
+        self.naming = naming
+        whenNamed = then
+        isNaming = true
+    }
+
+    func saveName(of naming: Naming) {
+        let name = typedName.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch naming {
+        case .playlist(let playlist): save(playlist, named: name)
+        case .folder(_, let items): move(items, to: name.fileName ?? "مجلد جديد")
+        case .file(let item): if !name.isEmpty { library.update(item.id) { $0.title = name } }
+        }
+        whenNamed()
+    }
+
+    private func save(_ playlist: Playlist, named name: String) {
         var playlist = playlist
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty { playlist.name = name } else if playlist.name.isEmpty { playlist.name = "قائمة تشغيل" }
         let isNew = library.playlist(playlist.id) == nil
         library.put(playlist)
@@ -84,7 +110,7 @@ final class AppModel {
         Task {
             do {
                 let added = try await files.add(urls, as: mode, moving: moving)
-                notice = "أُضيف \(Format.files(added.count))." + (added.failed > 0 ? " وتعذّرت إضافة \(Format.files(added.failed))." : "")
+                notice = "أُضيف \(Format.files(added.count))." + (added.failed > 0 ? " ولم يُضف \(Format.files(added.failed))." : "")
             } catch { notice = Failure.text(for: error) }
         }
     }
@@ -107,7 +133,6 @@ final class AppModel {
         case .active:
             Task { await files.rescan() }
             controls.update()
-            island.update()
         case .background:
             player.rememberCurrent()
             library.saveNow()

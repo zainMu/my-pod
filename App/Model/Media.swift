@@ -32,7 +32,8 @@ struct Bookmark: Codable, Hashable, Identifiable {
 }
 
 struct MediaItem: Codable, Hashable, Identifiable {
-    let id: String
+    /// Made from the path, so that a file found again is the same one.
+    private(set) var id: String
     var title: String
     var author = ""
     /// The folder or album it belongs to.
@@ -67,6 +68,14 @@ struct MediaItem: Codable, Hashable, Identifiable {
     func chapterEnd(at time: Double) -> Double? {
         guard !chapters.isEmpty else { return nil }
         return chapters.first { $0.start > time + 0.25 }?.start ?? (duration > 0 ? duration : nil)
+    }
+
+    func moved(to path: String, in collection: String) -> MediaItem {
+        var item = self
+        item.id = Self.fileID(path)
+        item.source = .file(path: path)
+        item.collection = collection
+        return item
     }
 
     static func fileID(_ path: String) -> String { "file:" + path.precomposedStringWithCanonicalMapping.fingerprint }

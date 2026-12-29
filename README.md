@@ -8,7 +8,7 @@
 
 **[تنزيل ملف IPA](../../releases/latest)**
 
-![الرئيسية، وقائمة تشغيل، والمشغّل، ومؤقت النوم، وDynamic Island](docs/screens.jpg)
+![الرئيسية، وقائمة تشغيل، والمشغّل، ومؤقت النوم، وتحديد عدة ملفات](docs/screens.jpg)
 
 ## ما فيه
 
@@ -21,13 +21,17 @@
 **قوائم التشغيل**
 - قوائم تسمّيها وترتّبها بنفسك من ملفات أي مجلد، وتعمل بالتتابع.
 
+**تحديد عدة ملفات**
+- زر «تحديد» في المكتبة وفي كل مجلد: أضف ما حدّدته إلى قائمة تشغيل، أو انقله إلى مجلد، أو علّمه مسموعًا، أو شاركه، أو احذفه.
+- ينتقل مع الملف موضع التوقف والعلامات ومكانه في القوائم.
+
 **مؤقت النوم**
 - من 5 دقائق إلى ساعتين، أو عند نهاية المقطع أو الفصل.
 - يخفض الصوت تدريجيًا في آخر 30 ثانية، وهزّ الهاتف في الدقيقة الأخيرة يضيف 10 دقائق.
 - بعد أن يوقف التشغيل، يعيدك إلى اللحظة التي ضبطته فيها.
 
 **Dynamic Island وشاشة القفل**
-- المقطع الحالي ووقت مؤقت النوم، مع أزرار التشغيل والتقديم والرجوع وتمديد المؤقت.
+- مشغّل iOS المعتاد، مع أزرار التقديم والرجوع بالمدة التي تختارها.
 
 **أثناء الاستماع**
 - سرعة من 0.5× إلى 3×، وتعزيز للتسجيلات الخافتة، ورجوع ذكي بعد التوقف.
@@ -39,8 +43,7 @@
 
 1. نزّل `MY-Pod.ipa` من [الإصدارات](../../releases/latest).
 2. افتحه في [Sideloadly](https://sideloadly.io) أو AltStore على الكمبيوتر والهاتف موصول به.
-3. لا تفعّل خيار إزالة الإضافات (Remove app extensions)، وإلا اختفت بطاقة Dynamic Island.
-4. على الهاتف: الإعدادات ← عام ← VPN وإدارة الجهاز، ثم ثِق بحسابك. وفعّل وضع المطوّر إن طُلب منك.
+3. على الهاتف: الإعدادات ← عام ← VPN وإدارة الجهاز، ثم ثِق بحسابك. وفعّل وضع المطوّر إن طُلب منك.
 
 مع حساب Apple المجاني ينتهي التوقيع بعد 7 أيام، فيلزم تثبيته مجددًا. بياناتك تبقى إن ثبّتّه فوق النسخة القديمة.
 
@@ -48,6 +51,6 @@
 
 ## Development
 
-`App` is the SwiftUI app, `Island` the Live Activity extension, and `Shared` holds what both use. Open `MyPod.xcodeproj` in Xcode 26 or later. Folders are synchronized, so new files need no project changes.
+Open `MyPod.xcodeproj` in Xcode 26 or later. Folders are synchronized, so new files need no project changes.
 
 Every push builds the unsigned IPA, runs the tests, and takes a picture of every screen on an iPhone 14 Pro Max simulator. Look under Actions.

@@ -33,6 +33,13 @@ struct JSONFile<Value: Codable> {
 }
 
 extension String {
+    /// This text as the name of a file or folder, or nothing when no name is left.
+    var fileName: String? {
+        let clean = String(map { "/:.".contains($0) ? "-" : $0 }.prefix(60)).trimmingCharacters(in: .whitespacesAndNewlines)
+        // iOS keeps a folder with this name for itself.
+        return clean.isEmpty ? nil : clean == "Inbox" ? "Inbox-" : clean
+    }
+
     /// A short, stable name for a file or an id.
     var fingerprint: String {
         SHA256.hash(data: Data(utf8)).prefix(10).map { String(format: "%02x", $0) }.joined()

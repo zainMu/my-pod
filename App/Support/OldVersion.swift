@@ -31,12 +31,8 @@ enum OldVersion {
     }
 
     private static func move(_ episode: URL, title: String?, show: String?, into documents: URL) -> String? {
-        func name(_ text: String?) -> String? {
-            let clean = String((text ?? "").map { "/:.".contains($0) ? "-" : $0 }.prefix(60)).trimmingCharacters(in: .whitespacesAndNewlines)
-            return clean.isEmpty ? nil : clean
-        }
-        let folder = name(show) ?? "حلقات"
-        var path = folder + "/" + (name(title) ?? "حلقة") + "." + episode.pathExtension
+        let folder = show?.fileName ?? "حلقات"
+        var path = folder + "/" + (title?.fileName ?? "حلقة") + "." + episode.pathExtension
         // Two episodes with one title.
         if FileManager.default.fileExists(atPath: documents.appending(path: path).path) { path = folder + "/" + episode.lastPathComponent }
         try? FileManager.default.createDirectory(at: documents.appending(path: folder), withIntermediateDirectories: true)

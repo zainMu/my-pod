@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 @MainActor @Observable
 final class FileLibrary {
     private(set) var isWorking = false
+    /// Told the old and new ids of files that went to another folder.
+    @ObservationIgnored var didMove: ([String: String]) -> Void = { _ in }
     @ObservationIgnored private let library: Library
     @ObservationIgnored private let root: URL
 
@@ -55,6 +57,35 @@ final class FileLibrary {
         }
         library.forget(item.id)
         removeEmptyFolder(of: item.path)
+    }
+
+    /// Puts files in a folder, or outside all folders when it has no name. They keep their progress and
+    /// their places in playlists. Returns how many could not be moved.
+    func move(_ files: [MediaItem], to folder: String) async -> Int {
+        while isWorking { try? await Task.sleep(for: .milliseconds(50)) }
+        isWorking = true
+        defer { isWorking = false }
+        // The folder can be inside another one.
+        let parents = library.files().map { ($0.path as NSString).deletingLastPathComponent }
+        let place = parents.first { !folder.isEmpty && ($0 as NSString).lastPathComponent == folder } ?? folder.fileName
+        var moved: [String: MediaItem] = [:], failed = 0
+        for file in files {
+            guard let item = library.items[file.id] else { continue }
+            var path = (place.map { $0 + "/" } ?? "") + (item.path as NSString).lastPathComponent
+            if path != item.path {
+                do {
+                    path = try Self.place(root.appending(path: item.path), at: path, in: root, moving: true, merging: false)
+                    removeEmptyFolder(of: item.path)
+                } catch {
+                    failed += 1
+                    continue
+                }
+            }
+            moved[item.id] = item.moved(to: path, in: folder)
+        }
+        library.replace(moved)
+        didMove(moved.mapValues(\.id))
+        return failed
     }
 
     private func removeEmptyFolder(of path: String) {
@@ -164,7 +195,7 @@ final class FileLibrary {
         return try audioPaths(in: url).map { try place(url.appending(path: $0), at: url.lastPathComponent + "/" + $0, in: root) }
     }
 
-    private nonisolated static func place(_ file: URL, at path: String, in root: URL, moving: Bool = false) throws -> String {
+    private nonisolated static func place(_ file: URL, at path: String, in root: URL, moving: Bool = false, merging: Bool = true) throws -> String {
         let manager = FileManager.default
         func size(_ url: URL) -> Int? { try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize }
         let name = path as NSString
@@ -172,7 +203,7 @@ final class FileLibrary {
         var number = 2
         while manager.fileExists(atPath: root.appending(path: target).path) {
             // The same file again: keep the copy that is there, with its progress.
-            if size(root.appending(path: target)) == size(file) { return target }
+            if merging, size(root.appending(path: target)) == size(file) { return target }
             target = "\(name.deletingPathExtension) \(number).\(name.pathExtension)"
             number += 1
         }

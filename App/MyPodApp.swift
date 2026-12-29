@@ -21,7 +21,7 @@ struct MyPodApp: App {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    /// Here rather than in the scene, because the Dynamic Island can start the app without showing it.
+    /// Here rather than in the scene, because iOS can start the app for its play button without showing it.
     private(set) lazy var model: AppModel = {
         #if DEBUG
         Demo.prepareIfAsked()

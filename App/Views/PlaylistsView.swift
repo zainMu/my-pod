@@ -22,7 +22,7 @@ struct PlaylistsView: View {
                     } description: {
                         Text("اجمع في قائمة ما تريد سماعه بالتتابع، من أي مجلد.")
                     } actions: {
-                        Button("إنشاء قائمة") { model.askForName(of: Playlist()) }.buttonStyle(.glassProminent)
+                        Button("إنشاء قائمة") { model.askForName(.playlist(Playlist())) }.buttonStyle(.glassProminent)
                     }
                 }
             }
@@ -31,7 +31,7 @@ struct PlaylistsView: View {
             .navigationDestination(for: UUID.self) { PlaylistView(id: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("قائمة جديدة", systemImage: "plus") { model.askForName(of: Playlist()) }
+                    Button("قائمة جديدة", systemImage: "plus") { model.askForName(.playlist(Playlist())) }
                 }
             }
         }
@@ -42,15 +42,16 @@ private struct PlaylistView: View {
     let id: UUID
     @Environment(AppModel.self) private var model
     @Environment(Library.self) private var library
-    @State private var editMode = EditMode.inactive
+    @State private var selection = Selection()
     @State private var isAdding = false
 
     var body: some View {
         let playlist = library.playlist(id) ?? Playlist()
         let items = library.items(in: playlist)
-        List {
+        List(selection: $selection.chosen) {
             if !items.isEmpty {
                 GroupHeader(name: playlist.name, items: items) { model.play($0, in: items, isPlaylist: true) }
+                    .selectionDisabled().disabled(selection.isOn)
             }
             ForEach(items) { item in
                 ItemRow(item: item) { model.play(item, in: items, isPlaylist: true) }
@@ -62,14 +63,8 @@ private struct PlaylistView: View {
                 moved.move(fromOffsets: from, toOffset: to)
                 keep(moved)
             }
-            .onDelete { gone in
-                var left = items
-                left.remove(atOffsets: gone)
-                keep(left)
-            }
         }
         .listStyle(.plain)
-        .environment(\.editMode, $editMode)
         .overlay {
             if items.isEmpty {
                 ContentUnavailableView {
@@ -82,21 +77,19 @@ private struct PlaylistView: View {
             }
         }
         .ambientPage()
-        .navigationTitle(playlist.name)
+        .modifier(Selecting(selection: $selection, title: playlist.name, all: Set(items.map(\.id)), files: items.filter { selection.chosen.contains($0.id) },
+                            start: "تعديل", remove: { gone in keep(items.filter { !gone.contains($0) }) }))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if !items.isEmpty {
-                    Button(editMode.isEditing ? "تم" : "ترتيب", systemImage: editMode.isEditing ? "checkmark" : "arrow.up.arrow.down") {
-                        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
-                    }
-                    Button("إضافة ملفات", systemImage: "plus") { isAdding = true }
-                }
-                Menu("خيارات", systemImage: "ellipsis") {
-                    Button("تغيير الاسم", systemImage: "pencil") { model.askForName(of: playlist) }
-                    Button("حذف القائمة", systemImage: "trash", role: .destructive) {
-                        model.openPlaylists = []
-                        library.deletePlaylist(id)
+            if !selection.isOn {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !items.isEmpty { Button("إضافة ملفات", systemImage: "plus") { isAdding = true } }
+                    Menu("خيارات", systemImage: "ellipsis") {
+                        Button("تغيير الاسم", systemImage: "pencil") { model.askForName(.playlist(playlist)) }
+                        Button("حذف القائمة", systemImage: "trash", role: .destructive) {
+                            model.openPlaylists = []
+                            library.deletePlaylist(id)
+                        }
                     }
                 }
             }
@@ -170,39 +163,28 @@ private struct FileChooser: View {
 /// Puts files in a playlist, from any menu.
 struct PlaylistMenu: View {
     let items: [MediaItem]
+
+    var body: some View {
+        Menu("إضافة إلى قائمة تشغيل", systemImage: "music.note.list") { PlaylistChoices(items: items) }
+    }
+}
+
+struct PlaylistChoices: View {
+    let items: [MediaItem]
+    var done: () -> Void = {}
     @Environment(AppModel.self) private var model
     @Environment(Library.self) private var library
 
     var body: some View {
-        Menu("إضافة إلى قائمة تشغيل", systemImage: "music.note.list") {
-            Button("قائمة جديدة", systemImage: "plus") { model.askForName(of: Playlist(items: items.map(\.id))) }
-            Section {
-                ForEach(library.playlists) { playlist in
-                    Button(playlist.name) {
-                        library.add(items, to: playlist.id)
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                    }
+        Button("قائمة جديدة", systemImage: "plus") { model.askForName(.playlist(Playlist(items: items.map(\.id))), then: done) }
+        Section {
+            ForEach(library.playlists) { playlist in
+                Button(playlist.name) {
+                    library.add(items, to: playlist.id)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    done()
                 }
             }
         }
-    }
-}
-
-/// Asks for the name of a playlist, over the pages or over the player, whichever is in front.
-struct PlaylistNaming: ViewModifier {
-    let overPlayer: Bool
-    @Environment(AppModel.self) private var model
-
-    func body(content: Content) -> some View {
-        @Bindable var model = model
-        content.alert("اسم القائمة", isPresented: isPresented, presenting: model.naming) { playlist in
-            TextField("مثل: قبل النوم", text: $model.playlistName)
-            Button("حفظ") { model.save(playlist, named: model.playlistName) }
-            Button("إلغاء", role: .cancel) {}
-        }
-    }
-
-    private var isPresented: Binding<Bool> {
-        Binding { model.naming != nil && model.isPlayerShown == overPlayer } set: { if !$0 { model.naming = nil } }
     }
 }

@@ -1,7 +1,5 @@
 import AVFoundation
-import SwiftUI
 import Testing
-import UIKit
 @testable import MyPod
 
 @MainActor
@@ -72,7 +70,6 @@ struct PlayerTests {
         audio.onEvent?(.ended)
         #expect(player.currentID == "c")
         #expect(!player.isPlaying)
-        #expect(player.isResting)
     }
 
     @Test func aPlaylistGoesOn() {
@@ -108,16 +105,50 @@ struct PlayerTests {
 
     @Test func queueOrder() {
         player.play(item("a"))
-        player.addToQueue(item("b"))
-        player.addToQueue(item("c"))
-        player.playNext(item("d"))
-        player.playNext(item("c"))
+        player.addToQueue([item("b"), item("c")])
+        player.playNext([item("d")])
+        player.playNext([item("c")])
         #expect(player.upNext == ["c", "d", "b"])
         player.playFromQueue("d")
         #expect(player.currentID == "d")
         #expect(player.upNext == ["b"])
         player.previous()
         #expect(player.currentID == "a")
+    }
+
+    @Test func queueingSeveral() {
+        let files = ["a", "b", "c"].map { item($0) }
+        player.playNext(files)
+        #expect(player.currentID == "a")
+        #expect(!player.isPlaying, "it waits for the play button")
+        #expect(player.upNext == ["b", "c"])
+        player.addToQueue([item("d")])
+        player.playNext([files[2], item("e")])
+        #expect(player.upNext == ["c", "e", "b", "d"])
+    }
+
+    @Test func goesOnWhenItsFileMoves() {
+        let list = [item("a"), item("b"), item("c")]
+        player.play(list[0], in: list)
+        player.next()
+        audio.onEvent?(.time(42))
+        player.startSleep(minutes: 10)
+        var moved: [String: MediaItem] = [:]
+        for file in library.files() { moved[file.id] = file.moved(to: "s/\(file.title).mp3", in: "s") }
+        library.replace(moved)
+        player.filesMoved(moved.mapValues(\.id))
+        let ids = ["a", "b", "c"].map { MediaItem.fileID("s/\($0).mp3") }
+        #expect(player.currentID == ids[1])
+        #expect(player.upNext == [ids[2]])
+        #expect(player.isPlaying)
+        #expect(player.sleep.itemID == ids[1])
+        #expect(audio.requests.last?.url.path.hasSuffix("s/b.mp3") == true)
+        #expect(audio.requests.last?.start == 42)
+        #expect(library.currentID == ids[1])
+        // Files that do not play leave the sound alone.
+        let count = audio.requests.count
+        player.filesMoved([ids[2]: "x"])
+        #expect(audio.requests.count == count)
     }
 
     @Test func speedIsKeptPerFolder() {
@@ -421,26 +452,56 @@ struct LibraryTests {
         #expect(names.contains { $0.contains("unreadable") })
     }
 
-    @Test func theIslandCardFitsItsLimit() throws {
-        // A noisy picture is the hardest to shrink.
-        let picture = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300)).image { context in
-            for x in 0..<60 { for y in 0..<60 {
-                UIColor(hue: .random(in: 0...1), saturation: 1, brightness: .random(in: 0...1), alpha: 1).setFill()
-                context.fill(CGRect(x: x * 5, y: y * 5, width: 5, height: 5))
-            } }
+    @Test func movesFilesBetweenFolders() async throws {
+        let docs = folder.appending(path: "docs")
+        for path in ["أ/01.wav", "أ/02.wav", "كتب/ب/01.wav", "مفرد.wav"] {
+            let url = docs.appending(path: path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Tone.wav(seconds: 1).write(to: url)
         }
-        let state = PlaybackAttributes.ContentState(
-            title: String(repeating: "ع", count: 90), subtitle: String(repeating: "ع", count: 60), isPlaying: true, position: 1, duration: 100, speed: 1,
-            updatedAt: .now, sleepEnd: .now, sleepNote: "عند نهاية المقطع", skipBack: 15, skipForward: 30, cover: IslandController.thumbnail(of: picture))
-        #expect(state.cover != nil)
-        #expect(try JSONEncoder().encode(state).count < 4000)
+        let library = Library(folder: folder)
+        let files = FileLibrary(library: library, root: docs)
+        var told: [String: String] = [:]
+        files.didMove = { told = $0 }
+        await files.rescan()
+        func item(_ path: String) throws -> MediaItem { try #require(library.items[MediaItem.fileID(path)], "\(path) is missing") }
+        let first = try item("أ/01.wav"), second = try item("أ/02.wav"), single = try item("مفرد.wav")
+        library.update(first.id) { $0.position = 30; $0.bookmarks = [Bookmark(time: 7)] }
+        library.setSpeed(1.5, for: first)
+        library.sleepRecord = SleepRecord(itemID: first.id, startPosition: 1, stopPosition: 2, date: .now)
+        let list = Playlist(name: "قائمة", items: [single.id, first.id, second.id])
+        library.put(list)
+
+        // Another file has this name and size in that folder, which is inside another. Both stay.
+        #expect(await files.move([first, single], to: "ب") == 0)
+        let moved = try item("كتب/ب/01 2.wav")
+        #expect(moved.position == 30 && moved.bookmarks.count == 1 && moved.collection == "ب")
+        #expect(library.speed(for: moved) == 1.5)
+        #expect(library.sleepRecord?.itemID == moved.id)
+        #expect(told[first.id] == moved.id)
+        let other = try item("كتب/ب/مفرد.wav")
+        #expect(library.playlist(list.id)?.items == [other.id, moved.id, second.id])
+
+        // The last file of a folder takes the folder with it. A name cannot hold a slash.
+        #expect(await files.move([second], to: "ج/د") == 0)
+        #expect(!FileManager.default.fileExists(atPath: docs.appending(path: "أ").path))
+        #expect(try await files.move([item("ج-د/02.wav")], to: "") == 0)
+        #expect(try item("02.wav").collection == "")
+
+        // A file that is gone cannot be moved, and holds up no other.
+        try FileManager.default.removeItem(at: docs.appending(path: "02.wav"))
+        #expect(try await files.move([item("02.wav"), moved], to: "هـ") == 1)
+        _ = try item("هـ/01 2.wav")
+
+        // Everything is where the library says, also after a new start.
+        await files.rescan()
+        #expect(library.files().map(\.path).sorted() == ["كتب/ب/01.wav", "كتب/ب/مفرد.wav", "هـ/01 2.wav"].sorted())
+        #expect(Library(folder: folder).items[MediaItem.fileID("هـ/01 2.wav")]?.position == 30)
     }
 
-    @Test func theIslandBarFollowsTheSpeed() throws {
-        let now = Date.now
-        let state = PlaybackAttributes.ContentState(title: "", subtitle: "", isPlaying: true, position: 60, duration: 180, speed: 2, updatedAt: now, skipBack: 15, skipForward: 30)
-        let span = try #require(state.span)
-        #expect(abs(span.lowerBound.timeIntervalSince(now) + 30) < 0.01)
-        #expect(abs(span.upperBound.timeIntervalSince(now) - 60) < 0.01)
+    @Test func fileNames() {
+        #expect("نظرية/التطور: 1.".fileName == "نظرية-التطور- 1-")
+        #expect("  ".fileName == nil)
+        #expect("Inbox".fileName != "Inbox")
     }
 }
