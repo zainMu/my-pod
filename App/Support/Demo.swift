@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 enum Demo {
     private static let arguments = ProcessInfo.processInfo.arguments
+    /// What follows a launch argument, such as the link in `-search <link>`.
     static func value(_ name: String) -> String? {
         guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
         return arguments[index + 1]

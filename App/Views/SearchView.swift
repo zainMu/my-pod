@@ -73,7 +73,7 @@ struct SearchView: View {
 
     @ViewBuilder private func linkRow(_ link: YouTubeLink) -> some View {
         if case .video(let id, let start) = link {
-            Button { Task { do { try await model.addVideo(id, start: start) } catch { model.notice = Failure.text(for: error) } } } label: {
+            Button { model.addVideo(id, start: start) } label: {
                 Label("تشغيل فيديو يوتيوب", systemImage: "play.rectangle.fill")
             }
             .accessibilityIdentifier("playLink")

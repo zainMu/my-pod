@@ -5,16 +5,18 @@ final class YouTubeService {
     private let podcasts: PodcastService
     init(podcasts: PodcastService) { self.podcasts = podcasts }
 
+    /// A video that can play at once. Its title and channel follow from `details`.
+    func newVideo(_ id: String) -> MediaItem {
+        MediaItem(id: MediaItem.videoItemID(id), title: "فيديو يوتيوب", source: .youtube(videoID: id), artwork: .remote(YouTubeLink.thumbnail(id)))
+    }
+
     /// Asks YouTube for the title and channel of a video.
-    func video(_ id: String) async throws -> MediaItem {
+    func details(_ id: String) async throws -> (title: String, author: String) {
         struct Details: Decodable { var title: String; var author_name: String? }
         var parts = URLComponents(string: "https://www.youtube.com/oembed")!
         parts.queryItems = [.init(name: "format", value: "json"), .init(name: "url", value: "https://www.youtube.com/watch?v=\(id)")]
-        guard let details = try? JSONDecoder().decode(Details.self, from: await Web.data(from: parts.url!)) else {
-            throw Failure("تعذّر فتح هذا الفيديو. قد يكون خاصًا أو محذوفًا، أو لا يُسمح بتشغيله خارج YouTube.")
-        }
-        return MediaItem(id: MediaItem.videoItemID(id), title: details.title, author: details.author_name ?? "YouTube",
-                         source: .youtube(videoID: id), artwork: .remote(YouTubeLink.thumbnail(id)))
+        let details = try JSONDecoder().decode(Details.self, from: await Web.data(from: parts.url!))
+        return (details.title, details.author_name ?? "YouTube")
     }
 
     /// The videos of a channel or playlist, from the public feed YouTube keeps for it.

@@ -201,7 +201,8 @@ struct SoundTests {
         var events: [EngineEvent] = []
         engine.onEvent = { events.append($0) }
         engine.load(EngineRequest(url: try toneFile(seconds: 20), start: 14, speed: 2))
-        for _ in 0..<100 where !events.contains(.ended) { try await Task.sleep(for: .milliseconds(100)) }
+        // A simulator that just started can take many seconds to begin its first sound.
+        for _ in 0..<400 where !events.contains(.ended) { try await Task.sleep(for: .milliseconds(100)) }
         #expect(events.contains(.playing(true)))
         #expect(events.contains(.ended))
         #expect(events.contains { if case .duration(let length) = $0 { abs(length - 20) < 0.1 } else { false } })

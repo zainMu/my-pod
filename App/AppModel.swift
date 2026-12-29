@@ -53,7 +53,9 @@ final class AppModel {
     /// Starts an item. Videos open the player, because they have to be seen.
     func play(_ item: MediaItem, in list: [MediaItem] = [], from start: Double? = nil) {
         player.play(item, in: list, from: start)
-        if item.isYouTube { isPlayerShown = true }
+        guard let videoID = item.videoID else { return }
+        isPlayerShown = true
+        if item.author.isEmpty { Task { await nameVideo(videoID) } }
     }
 
     func play(_ episode: Episode, of show: Show) {
@@ -87,13 +89,21 @@ final class AppModel {
     }
 
     /// Saves a video in the YouTube list and plays it.
-    func addVideo(_ id: String, start: Double = 0, plays: Bool = true) async throws {
-        let known = library.items[MediaItem.videoItemID(id)]
-        var item: MediaItem
-        if let known { item = known } else { item = try await youtube.video(id) }
+    func addVideo(_ id: String, start: Double = 0) {
+        var item = library.items[MediaItem.videoItemID(id)] ?? youtube.newVideo(id)
         item.showID = nil
         library.put(item)
-        if plays { play(item, from: start > 0 ? start : nil) }
+        play(item, from: start > 0 ? start : nil)
+    }
+
+    /// The video is open by now, so a slow connection only holds up its title. If that never comes,
+    /// it is asked for again the next time, and the player itself says why a video cannot play.
+    private func nameVideo(_ id: String) async {
+        guard let details = try? await youtube.details(id) else { return }
+        library.update(MediaItem.videoItemID(id)) {
+            $0.title = details.title
+            $0.author = details.author
+        }
     }
 
     /// Files opened from other apps, and links such as mypod://add?url=https://youtu.be/…

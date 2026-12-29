@@ -5,8 +5,8 @@ struct YouTubeView: View {
     @Environment(AppModel.self) private var model
     @Environment(Library.self) private var library
     @State private var link = ""
-    @State private var isAdding = false
     @State private var browses = false
+    @State private var found: String?
     @State private var path: [ShowRoute] = []
     @FocusState private var isTyping: Bool
 
@@ -20,8 +20,7 @@ struct YouTubeView: View {
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                             .focused($isTyping).submitLabel(.go).onSubmit(add)
                             .accessibilityIdentifier("youtubeLink")
-                        if isAdding { ProgressView() }
-                        else if link.isEmpty {
+                        if link.isEmpty {
                             PasteButton(payloadType: String.self) { texts in
                                 Task { @MainActor in link = texts.first ?? ""; add() }
                             }
@@ -74,22 +73,22 @@ struct YouTubeView: View {
             .navigationTitle("يوتيوب")
             .navigationDestination(for: ShowRoute.self) { ShowView(route: $0) }
             .refreshable { await model.podcasts.refresh(all: true) }
-            .fullScreenCover(isPresented: $browses) { YouTubeBrowser { link = $0; add() } }
+            // The player opens once the site is gone, because iOS shows one full page at a time.
+            .fullScreenCover(isPresented: $browses) {
+                if let found { link = found; add() }
+                found = nil
+            } content: { YouTubeBrowser { found = $0 } }
         }
     }
 
     private func add() {
         isTyping = false
         let text = link
-        guard !text.isEmpty, !isAdding else { return }
+        guard !text.isEmpty else { return }
         switch YouTubeLink.parse(text) {
         case .video(let id, let start):
-            isAdding = true
-            Task {
-                defer { isAdding = false }
-                do { try await model.addVideo(id, start: start); link = "" }
-                catch { model.notice = Failure.text(for: error) }
-            }
+            model.addVideo(id, start: start)
+            link = ""
         case .some: path.append(.link(text)); link = ""
         case nil: model.notice = "هذا ليس رابط يوتيوب. انسخ الرابط من زر المشاركة في يوتيوب ثم الصقه هنا."
         }
@@ -110,8 +109,8 @@ private struct YouTubeBrowser: View {
                     if let found = page.found {
                         Button {
                             page.webView.stopLoading()
-                            dismiss()
                             choose(found.address)
+                            dismiss()
                         } label: { Label(found.label, systemImage: found.symbol).font(.headline).padding(.horizontal, 10) }
                         .buttonStyle(.glassProminent).controlSize(.large).padding(.bottom, 64)
                     }
@@ -150,7 +149,11 @@ private final class BrowserPage {
                 MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
             },
         ]
-        webView.load(URLRequest(url: URL(string: "https://m.youtube.com/")!))
+        var site = "https://m.youtube.com/"
+        #if DEBUG
+        site = Demo.value("-site") ?? site
+        #endif
+        webView.load(URLRequest(url: URL(string: site)!))
     }
 
     var found: (address: String, label: String, symbol: String)? {

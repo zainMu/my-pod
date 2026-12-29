@@ -125,7 +125,9 @@ final class YouTubeTests: ScreenTests {
         let link = app.buttons["playLink"].firstMatch
         XCTAssert(link.waitForExistence(timeout: 15))
         picture("16-link")
-        link.tap(); sleep(14)
+        link.tap()
+        XCTAssert(app.buttons["closePlayer"].waitForExistence(timeout: 8), "the player must open without waiting for YouTube")
+        sleep(14)
         picture("17-video")
         closePlayer()
         sleep(1); picture("18-floating")
@@ -133,6 +135,20 @@ final class YouTubeTests: ScreenTests {
         app.buttons["الرئيسية"].firstMatch.tap(); sleep(1)
         tab("يوتيوب"); sleep(2)
         picture("19-youtube")
+    }
+
+    /// A video picked on the YouTube site inside the app.
+    func testPickingFromTheSite() {
+        launch("-site", "https://m.youtube.com/watch?v=dQw4w9WgXcQ")
+        XCTAssert(app.tabBars.buttons["يوتيوب"].waitForExistence(timeout: 15))
+        tab("يوتيوب")
+        app.buttons["تصفّح يوتيوب"].firstMatch.tap()
+        let pick = app.buttons["استمع في MY Pod"].firstMatch
+        XCTAssert(pick.waitForExistence(timeout: 30))
+        sleep(5); picture("23-site")
+        pick.tap()
+        XCTAssert(app.buttons["closePlayer"].waitForExistence(timeout: 10), "the player must open after the site closes")
+        sleep(5); picture("24-picked")
     }
 
     func testChannel() {
