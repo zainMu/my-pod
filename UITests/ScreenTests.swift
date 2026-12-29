@@ -123,7 +123,7 @@ final class OnlineTests: ScreenTests {
 final class FilesTests: ScreenTests {
     /// A file or folder in the Files window, by the start of its name.
     private func entry(_ name: String) -> XCUIElement {
-        app.cells.matching(NSPredicate(format: "label BEGINSWITH %@ OR identifier BEGINSWITH %@", name, name)).firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR identifier BEGINSWITH %@", name, name)).firstMatch
     }
 
     /// Opens the Files window and goes to the recordings.
@@ -133,12 +133,15 @@ final class FilesTests: ScreenTests {
         tab("مكتبتي")
         app.buttons["إضافة"].firstMatch.tap()
         app.buttons[button].firstMatch.tap()
-        // It starts in the app's own folder, or where it was left.
+        // It starts with the recent files, in the app's own folder, or where it was left.
+        let folder = entry("نظرية التطور"), phone = entry("On My iPhone")
+        let browse = app.tabBars["DOC.browsingModeTabBar"].buttons["Browse"]
         let back = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["BackButton"]
-        for _ in 0..<4 where !entry("نظرية التطور").waitForExistence(timeout: 6) {
-            if entry("On My iPhone").exists { entry("On My iPhone").tap() } else if back.exists { back.tap() }
+        XCTAssert(browse.waitForExistence(timeout: 20))
+        for _ in 0..<6 where !folder.waitForExistence(timeout: 4) {
+            if !browse.isSelected { browse.tap() } else if phone.exists, phone.isHittable { phone.tap() } else if back.exists { back.tap() }
         }
-        entry("نظرية التطور").tap()
+        folder.tap()
     }
 
     private func finish(_ name: String) {
@@ -152,7 +155,7 @@ final class FilesTests: ScreenTests {
 
     func testAddingFiles() throws {
         try openFiles("ملفات")
-        for number in ["01", "02", "03"] {
+        for number in ["01 - نظرية", "02 - نظرية", "03 - نظرية"] {
             XCTAssert(entry(number).waitForExistence(timeout: 30), "\(number) must be in the list")
             entry(number).tap()
         }
@@ -162,7 +165,7 @@ final class FilesTests: ScreenTests {
 
     func testAddingAFolder() throws {
         try openFiles("مجلد كامل")
-        XCTAssert(entry("01").waitForExistence(timeout: 30))
+        XCTAssert(entry("01 - نظرية").waitForExistence(timeout: 30))
         picture("27-folder")
         finish("28-added")
     }
