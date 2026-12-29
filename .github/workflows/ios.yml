@@ -83,12 +83,15 @@ jobs:
         if: always()
         run: |
           xcrun xcresulttool export attachments --path Results.xcresult --output-path all || exit 0
-          mkdir -p screens
+          mkdir -p screens; cp screens.log screens/
           python3 - <<'PY'
-          import json, subprocess
+          import json, shutil, subprocess
           for test in json.load(open('all/manifest.json')):
               for item in test['attachments']:
                   source, name = 'all/' + item['exportedFileName'], item['suggestedHumanReadableName']
+                  # Only failed tests keep their film.
+                  if source.endswith('.mp4'):
+                      shutil.copy(source, 'screens/' + test['testIdentifier'].split('/')[-1].removesuffix('()') + '.mp4')
                   if source.endswith('.png'):
                       subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '80', '--resampleHeightWidthMax', '1398', source, '--out', 'screens/' + name.split('_')[0].removesuffix('.png') + '.jpg'], stdout=subprocess.DEVNULL)
           PY
