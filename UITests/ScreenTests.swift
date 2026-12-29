@@ -119,6 +119,45 @@ final class OnlineTests: ScreenTests {
     }
 }
 
+/// Adds recordings through the Files app. The workflow puts them there and says where in `FILES`.
+final class FilesTests: ScreenTests {
+    private func openFiles(_ button: String) throws {
+        let folder = ProcessInfo.processInfo.environment["FILES"] ?? ""
+        try XCTSkipIf(folder.isEmpty, "no recordings in the Files app")
+        launch("-from", folder)
+        tab("مكتبتي")
+        app.buttons["إضافة"].firstMatch.tap()
+        app.buttons[button].firstMatch.tap()
+    }
+
+    private func finish(_ name: String) {
+        app.buttons["Open"].firstMatch.tap()
+        XCTAssert(app.staticTexts["أُضيف 3 ملفات."].waitForExistence(timeout: 20), "the files must be added")
+        app.buttons["حسنًا"].firstMatch.tap()
+        let folder = app.buttons.matching(NSPredicate(format: "label CONTAINS 'نظرية التطور'")).firstMatch
+        XCTAssert(folder.waitForExistence(timeout: 8))
+        sleep(1); picture(name)
+    }
+
+    func testAddingFiles() throws {
+        try openFiles("ملفات")
+        for number in ["01", "02", "03"] {
+            let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@ OR identifier BEGINSWITH %@", number, number)).firstMatch
+            XCTAssert(file.waitForExistence(timeout: 30), "\(number) must be in the list")
+            file.tap()
+        }
+        picture("25-picker")
+        finish("26-added")
+    }
+
+    func testAddingAFolder() throws {
+        try openFiles("مجلد كامل")
+        XCTAssert(app.buttons["Open"].firstMatch.waitForExistence(timeout: 30))
+        sleep(2); picture("27-folder")
+        finish("28-added")
+    }
+}
+
 final class YouTubeTests: ScreenTests {
     func testYouTube() {
         launch("-search", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")

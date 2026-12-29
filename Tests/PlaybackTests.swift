@@ -266,7 +266,7 @@ struct LibraryTests {
         try Data("x".utf8).write(to: source.appending(path: "notes.txt"))
         let library = Library(folder: folder)
         let files = FileLibrary(library: library, root: folder.appending(path: "docs"))
-        #expect(try await files.add([source], as: .podcast) == 2)
+        #expect(try await files.add([source], as: .podcast).count == 2)
         #expect(library.files().map(\.title) == ["2 ثانية", "10 عاشرة"])
         #expect(library.files().allSatisfy { $0.collection == "محاضرات" && abs($0.duration - 3) < 0.1 })
 
@@ -280,6 +280,48 @@ struct LibraryTests {
         await files.rescan()
         #expect(library.files().map(\.title) == ["10 عاشرة"])
         await #expect(throws: Failure.self) { try await files.add([source.appending(path: "notes.txt")], as: .podcast) }
+    }
+
+    @Test func putsFilesPickedTogetherInOneFolder() async throws {
+        let names = ["01 - نظرية التطور _ 1- المقدمة.wav", "02 - نظرية التطور _ 2- التجربة.wav", "ملاحظات.txt"]
+        let urls = names.map { folder.appending(path: $0) }
+        for url in urls { try Tone.wav(seconds: 1).write(to: url) }
+        let library = Library(folder: folder)
+        let files = FileLibrary(library: library, root: folder.appending(path: "docs"))
+        let added = try await files.add(urls, as: .podcast, moving: true)
+        #expect(added.count == 2)
+        #expect(added.failed == 1)
+        #expect(library.files().map(\.collection) == ["نظرية التطور", "نظرية التطور"])
+        #expect(urls.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }, "the copies made for the app must not stay behind")
+        // Music keeps to its albums.
+        for url in urls { try Tone.wav(seconds: 1).write(to: url) }
+        try await files.add(urls, as: .music, moving: true)
+        #expect(library.files(.music).map(\.collection) == ["", ""])
+    }
+
+    @Test(arguments: [
+        (["01 - نظرية التطور _ 1- الطوفان.m4a", "02 - نظرية التطور _ 2- التطور.m4a", "10 - نظرية التطور _ 10- الريش.m4a"], "نظرية التطور"),
+        (["محاضرة 11.mp3", "محاضرة 12.mp3"], "محاضرة"),
+        (["كتاب الأيام.mp3", "كتاب الأيتام.mp3"], "كتاب"),
+        (["Chapter1.mp3", "Chapter2.mp3"], "Chapter"),
+        (["مقابلة.mp3", "خطبة.mp3"], nil),
+        (["محاضرة 11.mp3"], nil),
+        (["1.mp3", "2.mp3"], nil),
+    ] as [([String], String?)])
+    func namesAFolder(files: [String], name: String?) {
+        #expect(FileLibrary.sharedName(of: files) == name)
+    }
+
+    @Test func readsTheSignature() {
+        func profile(_ id: String) -> Data {
+            Data([0x30, 0x82, 0xFF]) + Data("""
+            <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Entitlements</key><dict>
+            <key>application-identifier</key><string>\(id)</string></dict></dict></plist>
+            """.utf8) + Data([0xA0, 0x82, 0x00])
+        }
+        #expect(Signature.identifier(in: profile("ABCDE12345.com.zainmu.mypod")) == "com.zainmu.mypod")
+        #expect(Signature.identifier(in: profile("ABCDE12345.*")) == "*")
+        #expect(Signature.identifier(in: Data("nothing".utf8)) == nil)
     }
 
     @Test func keepsAFileItCannotRead() throws {

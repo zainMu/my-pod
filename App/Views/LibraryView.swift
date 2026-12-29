@@ -1,11 +1,11 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @Environment(Library.self) private var library
     @State private var mode = ListenMode.podcast
     @State private var picks: Pick?
+    @State private var picked: (urls: [URL], pick: Pick)?
 
     /// What the file picker was opened for.
     struct Pick: Identifiable, Hashable {
@@ -54,10 +54,10 @@ struct LibraryView: View {
                     ContentUnavailableView {
                         Label(mode == .podcast ? "لا ملفات بعد" : "لا موسيقى بعد", systemImage: mode == .podcast ? "waveform" : "music.note")
                     } description: {
-                        Text("أضف ملفات أو مجلدًا كاملًا من هاتفك أو iCloud Drive.\nأو انسخها إلى مجلد MY Pod في تطبيق الملفات.")
+                        Text("أضف ملفات من هاتفك أو iCloud Drive. لإضافة مجلد كامل، افتحه ثم حدّد كل ما فيه.\nأو انسخها إلى مجلد MY Pod في تطبيق الملفات.")
                     } actions: {
                         Button("اختيار ملفات") { picks = Pick(mode: mode, isFolder: false) }.buttonStyle(.glassProminent)
-                        Button("اختيار مجلد") { picks = Pick(mode: mode, isFolder: true) }.buttonStyle(.glass)
+                        if Signature.isOwn { Button("اختيار مجلد") { picks = Pick(mode: mode, isFolder: true) }.buttonStyle(.glass) }
                     }
                 }
             }
@@ -72,24 +72,29 @@ struct LibraryView: View {
                         ForEach(ListenMode.allCases, id: \.self) { mode in
                             Section("كـ\(mode.name)") {
                                 Button("ملفات", systemImage: mode == .podcast ? "waveform" : "music.note") { picks = Pick(mode: mode, isFolder: false) }
-                                Button("مجلد كامل", systemImage: "folder") { picks = Pick(mode: mode, isFolder: true) }
+                                if Signature.isOwn { Button("مجلد كامل", systemImage: "folder") { picks = Pick(mode: mode, isFolder: true) } }
                             }
                         }
                     }
                 }
             }
-            .fileImporter(isPresented: Binding { picks != nil } set: { if !$0 { chosen = picks; picks = nil } },
-                          allowedContentTypes: picks?.isFolder == true ? [.folder] : [.audio, .mpeg4Movie, .quickTimeMovie],
-                          allowsMultipleSelection: true) { result in
-                guard let pick = picks ?? chosen else { return }
-                mode = pick.mode
-                model.addFiles(result, as: pick.mode)
+            // The files are added once the picker is gone, so that the message about them can show.
+            .sheet(item: $picks, onDismiss: addPicked) { pick in
+                FilePicker(isFolder: pick.isFolder) { urls in
+                    if !urls.isEmpty { picked = (urls, pick) }
+                    picks = nil
+                }
+                .ignoresSafeArea()
             }
         }
     }
 
-    /// The picker closes before it reports the files, so the choice is kept here for it.
-    @State private var chosen: Pick?
+    private func addPicked() {
+        guard let picked else { return }
+        self.picked = nil
+        mode = picked.pick.mode
+        model.addFiles(picked.urls, as: picked.pick.mode, moving: !picked.pick.isFolder)
+    }
 }
 
 struct FolderRef: Hashable {

@@ -17,16 +17,21 @@ final class FileLibrary {
         self.root = root
     }
 
-    /// Copies files and folders in, and returns how many audio files were added.
+    /// Copies files and folders in, or moves them when they are copies made for this app.
+    /// Returns how many audio files were added and how many could not be.
     @discardableResult
-    func add(_ urls: [URL], as mode: ListenMode) async throws -> Int {
+    func add(_ urls: [URL], as mode: ListenMode, moving: Bool = false) async throws -> (count: Int, failed: Int) {
+        // One at a time, so that a look through the folder never meets a file that is still being copied.
+        while isWorking { try await Task.sleep(for: .milliseconds(50)) }
         isWorking = true
         defer { isWorking = false }
         let root = root
-        let paths = try await Task.detached { try urls.flatMap { try Self.copy($0, into: root) } }.value
-        guard !paths.isEmpty else { throw Failure("لم أجد ملفات صوت مدعومة. الصيغ المدعومة: mp3 وm4a وm4b وwav وflac وmp4 وغيرها.") }
-        await register(paths, as: mode)
-        return paths.count
+        let result = await Task.detached { Self.bringIn(urls, into: root, grouped: mode == .podcast, moving: moving) }.value
+        guard !result.paths.isEmpty else {
+            throw result.problem ?? Failure("لم أجد ملفات صوت مدعومة. الصيغ المدعومة: mp3 وm4a وm4b وwav وflac وmp4 وغيرها.")
+        }
+        await register(result.paths, as: mode)
+        return (result.paths.count, result.failed)
     }
 
     /// Finds files that appeared in the folder or left it since the last look.
@@ -105,19 +110,62 @@ final class FileLibrary {
         }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    /// Copies one file, or a folder with everything in it, and returns the new paths.
-    nonisolated static func copy(_ url: URL, into root: URL) throws -> [String] {
+    /// One file that cannot be read does not hold up the others.
+    private nonisolated static func bringIn(_ urls: [URL], into root: URL, grouped: Bool, moving: Bool) -> (paths: [String], failed: Int, problem: Error?) {
+        // Lectures picked together belong together, as if their folder had been picked.
+        let folder = grouped ? sharedName(of: urls.filter { kinds.contains($0.pathExtension.lowercased()) }.map(\.lastPathComponent)) : nil
+        var paths: [String] = [], failed = 0, problem: Error?
+        for url in urls {
+            do {
+                let added = try copy(url, into: root, folder: folder, moving: moving)
+                paths += added
+                if added.isEmpty { failed += 1 }
+            } catch {
+                failed += 1
+                problem = problem ?? error
+            }
+            if moving, isTemporary(url) { try? FileManager.default.removeItem(at: url) }
+        }
+        return (paths, failed, problem)
+    }
+
+    private nonisolated static func isTemporary(_ url: URL) -> Bool {
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().pathComponents
+        return url.resolvingSymlinksInPath().pathComponents.starts(with: folder)
+    }
+
+    /// What the names of several files have in common after their numbers, such as "نظرية التطور"
+    /// for "01 - نظرية التطور _ 1- المقدمة" and "02 - نظرية التطور _ 2- التجربة".
+    nonisolated static func sharedName(of files: [String]) -> String? {
+        let names = files.map { String(($0 as NSString).deletingPathExtension.drop { !$0.isLetter }) }
+        guard names.count > 1, var shared = names.first else { return nil }
+        for name in names { shared = shared.commonPrefix(with: name) }
+        // Not half a word, nor half a number.
+        for isPart in [\Character.isLetter, \Character.isNumber] {
+            guard let last = shared.last, last[keyPath: isPart] else { continue }
+            let goesOn = names.contains { $0.dropFirst(shared.count).first?[keyPath: isPart] == true }
+            if goesOn { while shared.last?[keyPath: isPart] == true { shared.removeLast() } }
+        }
+        while let last = shared.last, !last.isLetter, !last.isNumber { shared.removeLast() }
+        return shared.filter(\.isLetter).count >= 3 ? String(shared.prefix(80)) : nil
+    }
+
+    /// Brings in one file, or a folder with everything in it, and returns the new paths.
+    nonisolated static func copy(_ url: URL, into root: URL, folder: String? = nil, moving: Bool = false) throws -> [String] {
         let isOpen = url.startAccessingSecurityScopedResource()
         defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
         var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) else { throw Failure("لم أستطع قراءة \(url.lastPathComponent).") }
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) else {
+            throw Failure("لم أستطع قراءة \(url.lastPathComponent). أضفه من زر الإضافة في صفحة مكتبتي.")
+        }
         guard isFolder.boolValue else {
-            return kinds.contains(url.pathExtension.lowercased()) ? [try place(url, at: url.lastPathComponent, in: root)] : []
+            guard kinds.contains(url.pathExtension.lowercased()) else { return [] }
+            return [try place(url, at: (folder.map { $0 + "/" } ?? "") + url.lastPathComponent, in: root, moving: moving)]
         }
         return try audioPaths(in: url).map { try place(url.appending(path: $0), at: url.lastPathComponent + "/" + $0, in: root) }
     }
 
-    private nonisolated static func place(_ file: URL, at path: String, in root: URL) throws -> String {
+    private nonisolated static func place(_ file: URL, at path: String, in root: URL, moving: Bool = false) throws -> String {
         let manager = FileManager.default
         func size(_ url: URL) -> Int? { try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize }
         let name = path as NSString
@@ -131,7 +179,20 @@ final class FileLibrary {
         }
         let destination = root.appending(path: target)
         try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try manager.copyItem(at: file, to: destination)
+        if moving {
+            try manager.moveItem(at: file, to: destination)
+            return target
+        }
+        // Waits for a file that iCloud Drive still has to download.
+        var waiting: NSError?
+        var copying: Error?
+        NSFileCoordinator().coordinate(readingItemAt: file, error: &waiting) { ready in
+            do { try manager.copyItem(at: ready, to: destination) } catch { copying = error }
+        }
+        if let problem = waiting ?? copying {
+            try? manager.removeItem(at: destination)
+            throw problem
+        }
         return target
     }
 }

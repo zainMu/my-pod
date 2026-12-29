@@ -80,11 +80,12 @@ final class AppModel {
 
     // MARK: Adding
 
-    func addFiles(_ result: Result<[URL], Error>, as mode: ListenMode) {
-        guard case .success(let urls) = result, !urls.isEmpty else { return }
+    func addFiles(_ urls: [URL], as mode: ListenMode, moving: Bool) {
         Task {
-            do { notice = "أُضيف \(Format.files(try await files.add(urls, as: mode)))." }
-            catch { notice = Failure.text(for: error) }
+            do {
+                let added = try await files.add(urls, as: mode, moving: moving)
+                notice = "أُضيف \(Format.files(added.count))." + (added.failed > 0 ? " وتعذّرت إضافة \(Format.files(added.failed))." : "")
+            } catch { notice = Failure.text(for: error) }
         }
     }
 
