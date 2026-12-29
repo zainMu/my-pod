@@ -145,7 +145,8 @@ final class YouTubeTests: ScreenTests {
         app.buttons["تصفّح يوتيوب"].firstMatch.tap()
         let pick = app.buttons["استمع في MY Pod"].firstMatch
         XCTAssert(pick.waitForExistence(timeout: 30))
-        sleep(5); picture("23-site")
+        XCTAssert(app.webViews.links.firstMatch.waitForExistence(timeout: 60), "the site must show")
+        sleep(3); picture("23-site")
         pick.tap()
         XCTAssert(app.buttons["closePlayer"].waitForExistence(timeout: 10), "the player must open after the site closes")
         sleep(5); picture("24-picked")

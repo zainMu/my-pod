@@ -115,6 +115,9 @@ private struct YouTubeBrowser: View {
                         .buttonStyle(.glassProminent).controlSize(.large).padding(.bottom, 64)
                     }
                 }
+                .overlay(alignment: .top) {
+                    if page.isLoading { ProgressView(value: page.progress).accessibilityLabel("يحمّل الصفحة") }
+                }
                 .animation(.snappy, value: page.address)
                 .navigationTitle("يوتيوب").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -133,6 +136,8 @@ private final class BrowserPage {
     @ObservationIgnored let webView: WKWebView
     private(set) var address = ""
     private(set) var canGoBack = false
+    private(set) var isLoading = false
+    private(set) var progress = 0.0
     @ObservationIgnored private var watches: [NSKeyValueObservation] = []
 
     init() {
@@ -147,6 +152,12 @@ private final class BrowserPage {
             },
             webView.observe(\.canGoBack, options: .new) { [weak self] view, _ in
                 MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
+            },
+            webView.observe(\.isLoading, options: .new) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.isLoading = view.isLoading }
+            },
+            webView.observe(\.estimatedProgress, options: .new) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.progress = view.estimatedProgress }
             },
         ]
         var site = "https://m.youtube.com/"
