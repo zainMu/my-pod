@@ -1,7 +1,7 @@
 import Observation
 import SwiftUI
 
-enum AppTab: String { case home, library, search }
+enum AppTab: String { case home, library, playlists, search }
 
 /// Builds the parts of the app and connects them.
 @MainActor @Observable
@@ -14,6 +14,11 @@ final class AppModel {
     var tab = AppTab.home
     var isPlayerShown = false
     var notice: String?
+    /// The playlist that is being named, new or not, and what was typed so far.
+    var naming: Playlist?
+    var playlistName = ""
+    /// The playlist page that is open.
+    var openPlaylists: [UUID] = []
 
     @ObservationIgnored private let controls: SystemControls
     @ObservationIgnored private let island: IslandController
@@ -41,8 +46,8 @@ final class AppModel {
 
     // MARK: Playing
 
-    func play(_ item: MediaItem, in list: [MediaItem] = [], from start: Double? = nil) {
-        player.play(item, in: list, from: start)
+    func play(_ item: MediaItem, in list: [MediaItem] = [], isPlaylist: Bool = false, from start: Double? = nil) {
+        player.play(item, in: list, isPlaylist: isPlaylist, from: start)
     }
 
     func returnToSleepStart(_ record: SleepRecord, at position: Double) {
@@ -54,6 +59,23 @@ final class AppModel {
     func delete(_ item: MediaItem) {
         player.itemWillBeDeleted(item.id)
         files.delete(item)
+    }
+
+    // MARK: Playlists
+
+    func askForName(of playlist: Playlist) {
+        playlistName = playlist.name
+        naming = playlist
+    }
+
+    func save(_ playlist: Playlist, named name: String) {
+        var playlist = playlist
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { playlist.name = name } else if playlist.name.isEmpty { playlist.name = "قائمة تشغيل" }
+        let isNew = library.playlist(playlist.id) == nil
+        library.put(playlist)
+        // An empty one opens, to be filled.
+        if isNew, playlist.items.isEmpty { openPlaylists = [playlist.id] }
     }
 
     // MARK: Adding

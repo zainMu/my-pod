@@ -133,6 +133,84 @@ final class PageTests: ScreenTests {
     }
 }
 
+final class PlaylistTests: ScreenTests {
+    private func titles() -> [String] {
+        let names = ["01 مقدمة في الشبكات", "02 طبقات النموذج المرجعي", "03 العناوين والتوجيه"]
+        return names.filter { app.staticTexts[$0].exists }.sorted { app.staticTexts[$0].firstMatch.frame.minY < app.staticTexts[$1].firstMatch.frame.minY }.map { String($0.prefix(2)) }
+    }
+
+    func testPlaylist() {
+        launch()
+        tab("قوائم التشغيل")
+        XCTAssert(app.staticTexts["قبل النوم"].firstMatch.waitForExistence(timeout: 8)); sleep(1)
+        picture("30-playlists")
+
+        app.buttons["قائمة جديدة"].firstMatch.tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssert(name.waitForExistence(timeout: 8))
+        name.tap()
+        name.typeText("للطريق")
+        picture("31-name")
+        app.alerts.buttons["حفظ"].tap()
+
+        let add = app.buttons["إضافة ملفات"].firstMatch
+        XCTAssert(add.waitForExistence(timeout: 8), "the new playlist must open")
+        XCTAssert(app.navigationBars["للطريق"].exists)
+        add.tap()
+        let all = app.buttons["تحديد الكل"]
+        XCTAssert(all.firstMatch.waitForExistence(timeout: 8))
+        app.staticTexts["01 مقدمة في الشبكات"].firstMatch.tap()
+        app.staticTexts["02 طبقات النموذج المرجعي"].firstMatch.tap()
+        app.staticTexts["03 العناوين والتوجيه"].firstMatch.tap()
+        sleep(1); picture("32-choose")
+        app.buttons["addChosen"].firstMatch.tap()
+        XCTAssert(app.buttons["playAll"].waitForExistence(timeout: 8))
+        sleep(1); picture("33-playlist")
+        XCTAssertEqual(titles(), ["01", "02", "03"])
+
+        // Drag the last one to the top.
+        app.buttons["ترتيب"].firstMatch.tap(); sleep(1)
+        picture("34-order")
+        let last = app.cells.containing(.staticText, identifier: "03 العناوين والتوجيه").firstMatch
+        let first = app.cells.containing(.staticText, identifier: "01 مقدمة في الشبكات").firstMatch
+        // The handle is at the end of the line, which is on the left in Arabic.
+        func handle(_ cell: XCUIElement, _ y: Double) -> XCUICoordinate { cell.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: y)) }
+        handle(last, 0.5).press(forDuration: 0.6, thenDragTo: handle(first, 0.1), withVelocity: .slow, thenHoldForDuration: 0.5)
+        sleep(1); picture("35-moved")
+        XCTAssertEqual(titles(), ["03", "01", "02"])
+        app.buttons["تم"].firstMatch.tap(); sleep(1)
+
+        // It plays in that order.
+        app.staticTexts["03 العناوين والتوجيه"].firstMatch.tap(); sleep(2)
+        app.buttons["miniPlayer"].firstMatch.tap()
+        XCTAssert(app.buttons["lists"].waitForExistence(timeout: 8))
+        app.buttons["lists"].tap(); sleep(1)
+        picture("36-queue")
+        XCTAssertEqual(titles().filter { $0 != "03" }, ["01", "02"])
+    }
+
+    /// From the menu of a file, while the player is in front.
+    func testAddingFromThePlayer() {
+        launch("-play")
+        XCTAssert(app.buttons["continue"].waitForExistence(timeout: 20))
+        app.buttons["miniPlayer"].firstMatch.tap()
+        XCTAssert(app.buttons["playPause"].waitForExistence(timeout: 8)); sleep(1)
+        app.buttons["خيارات"].firstMatch.tap()
+        app.buttons["إضافة إلى قائمة تشغيل"].firstMatch.tap(); sleep(1)
+        picture("37-menu")
+        app.buttons["قائمة جديدة"].firstMatch.tap()
+        let name = app.alerts.textFields.firstMatch
+        XCTAssert(name.waitForExistence(timeout: 8), "the name must be asked for over the player")
+        name.tap()
+        name.typeText("مراجعة")
+        app.alerts.buttons["حفظ"].tap(); sleep(1)
+        closePlayer()
+        tab("قوائم التشغيل")
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'مراجعة'")).firstMatch.waitForExistence(timeout: 8))
+        picture("38-made")
+    }
+}
+
 /// Adds recordings through the Files app. The workflow puts them there, in "نظرية التطور", and says so in `FILES`.
 final class FilesTests: ScreenTests {
     /// A file or folder in the Files window, by the start of its name.

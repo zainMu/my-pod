@@ -1,4 +1,5 @@
 import AVFoundation
+import SwiftUI
 import Testing
 import UIKit
 @testable import MyPod
@@ -72,6 +73,37 @@ struct PlayerTests {
         #expect(player.currentID == "c")
         #expect(!player.isPlaying)
         #expect(player.isResting)
+    }
+
+    @Test func aPlaylistGoesOn() {
+        settings.playsNext = false
+        let list = [item("a"), item("m", .music), item("b")]
+        player.play(list[0], in: list)
+        #expect(player.upNext == [])
+        // The first one plays already, and is now played as part of a playlist.
+        player.play(list[0], in: list, isPlaylist: true)
+        #expect(audio.requests.count == 1)
+        #expect(player.upNext == ["m", "b"])
+        audio.onEvent?(.ended)
+        audio.onEvent?(.ended)
+        #expect(player.currentID == "b")
+        #expect(player.isPlaying)
+    }
+
+    /// Their buttons only show with music, so a lecture must not be stuck with them.
+    @Test func shuffleAndRepeatAreForMusic() {
+        let songs = (0..<20).map { item("m\($0)", .music) }, talks = (0..<20).map { item("t\($0)") }
+        player.setShuffled(true)
+        player.repeatMode = .one
+        player.play(songs[0], in: songs)
+        #expect(player.upNext.count == 19)
+        #expect(player.upNext != songs.dropFirst().map(\.id))
+        audio.onEvent?(.ended)
+        #expect(player.currentID == "m0")
+        player.play(talks[0], in: talks)
+        #expect(player.upNext == talks.dropFirst().map(\.id))
+        audio.onEvent?(.ended)
+        #expect(player.currentID == "t1")
     }
 
     @Test func queueOrder() {
@@ -308,6 +340,28 @@ struct LibraryTests {
     ] as [([String], String?)])
     func namesAFolder(files: [String], name: String?) {
         #expect(FileLibrary.sharedName(of: files) == name)
+    }
+
+    @Test func playlists() throws {
+        let library = Library(folder: folder)
+        let files = ["a", "b", "c"].map { MediaItem(id: $0, title: $0, source: .file(path: $0 + ".mp3")) }
+        files.forEach { library.put($0) }
+        let list = Playlist(name: "قبل النوم")
+        library.put(list)
+        library.add([files[2], files[0]], to: list.id)
+        library.add(files, to: list.id)
+        #expect(library.playlist(list.id)?.items == ["c", "a", "b"], "a file is in a playlist once")
+        library.update(list.id) { $0.items.move(fromOffsets: [2], toOffset: 0); $0.name = "للطريق" }
+        library.forget("a")
+        library.put(Playlist(name: "أخرى"))
+        library.saveNow()
+
+        let again = Library(folder: folder)
+        #expect(again.playlists.map(\.name) == ["أخرى", "للطريق"])
+        #expect(again.items(in: again.playlists[1]).map(\.id) == ["b", "c"])
+        again.deletePlaylist(list.id)
+        #expect(Library(folder: folder).playlists.map(\.name) == ["أخرى"])
+        #expect(again.items.count == 2, "the files of a playlist stay")
     }
 
     /// What version 1.0 saved, with a file, a downloaded episode, another episode and a video.

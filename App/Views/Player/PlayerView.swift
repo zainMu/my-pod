@@ -50,6 +50,7 @@ struct PlayerView: View {
             palette = await ArtworkStore.shared.palette(for: item)
         }
         .sensoryFeedback(.success, trigger: bookmarks)
+        .modifier(PlaylistNaming(overPlayer: true))
     }
 
     private func topBar(_ item: MediaItem) -> some View {

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Everything the app remembers: the files with their progress, speeds and the queue.
+/// Everything the app remembers: the files with their progress, playlists, speeds and the queue.
 @MainActor @Observable
 final class Library {
     private struct Snapshot: Codable {
@@ -14,6 +14,7 @@ final class Library {
     }
 
     private(set) var items: [String: MediaItem] = [:]
+    private(set) var playlists: [Playlist] = [] { didSet { playlistsFile.save(playlists) } }
     /// Set when the sleep timer last stopped playback, to offer going back.
     var sleepRecord: SleepRecord? { didSet { saveSoon() } }
 
@@ -24,10 +25,12 @@ final class Library {
     @ObservationIgnored private(set) var listening: [String: Double] = [:]
 
     @ObservationIgnored private let file: JSONFile<Snapshot>
+    @ObservationIgnored private let playlistsFile: JSONFile<[Playlist]>
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
 
     init(folder: URL = Folders.support) {
         file = JSONFile(url: folder.appending(path: "library.json"))
+        playlistsFile = JSONFile(url: folder.appending(path: "playlists.json"))
         if let saved = file.load() {
             items = saved.items
             speeds = saved.speeds
@@ -36,6 +39,7 @@ final class Library {
             sleepRecord = saved.sleepRecord
             listening = saved.listening
         }
+        if let saved = playlistsFile.load() { playlists = saved }
     }
 
     // MARK: Lists
@@ -65,8 +69,35 @@ final class Library {
 
     func forget(_ id: String) {
         guard items.removeValue(forKey: id) != nil else { return }
+        for list in playlists where list.items.contains(id) { update(list.id) { $0.items.removeAll { $0 == id } } }
         saveSoon()
     }
+
+    // MARK: Playlists
+
+    func playlist(_ id: UUID) -> Playlist? { playlists.first { $0.id == id } }
+    func items(in playlist: Playlist) -> [MediaItem] { playlist.items.compactMap { items[$0] } }
+
+    /// Adds a new playlist, or puts a changed one in its place.
+    func put(_ playlist: Playlist) {
+        if let index = playlists.firstIndex(where: { $0.id == playlist.id }) { playlists[index] = playlist }
+        else { playlists.insert(playlist, at: 0) }
+    }
+
+    func update(_ id: UUID, _ change: (inout Playlist) -> Void) {
+        guard var list = playlist(id) else { return }
+        change(&list)
+        put(list)
+    }
+
+    /// Adds files at the end, without those that are in it already.
+    func add(_ files: [MediaItem], to id: UUID) {
+        update(id) { list in list.items += files.map(\.id).filter { !list.items.contains($0) } }
+    }
+
+    func deletePlaylist(_ id: UUID) { playlists.removeAll { $0.id == id } }
+
+    // MARK: Speeds and listening time
 
     func speed(for item: MediaItem) -> Double? { speeds[item.speedKey] }
 

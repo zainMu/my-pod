@@ -43,6 +43,13 @@ struct Cover: View {
         self.corner = corner
     }
 
+    /// For a folder or a playlist: the first picture in it, else one drawn from its name.
+    init(of items: [MediaItem], named name: String, corner: CGFloat = 12) {
+        artwork = items.lazy.compactMap(\.artwork).first
+        seed = name
+        self.corner = corner
+    }
+
     var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
@@ -194,6 +201,7 @@ struct ItemActions: View {
     var body: some View {
         Button("تشغيل بعد الحالي", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(item) }
         Button("إضافة إلى الانتظار", systemImage: "text.append") { player.addToQueue(item) }
+        PlaylistMenu(items: [item])
         Divider()
         if item.mode == .podcast {
             Button(item.isFinished ? "وضع علامة غير مسموع" : "وضع علامة مسموع", systemImage: item.isFinished ? "circle" : "checkmark.circle") {
@@ -205,5 +213,71 @@ struct ItemActions: View {
         ShareLink("مشاركة", item: item.url)
         Divider()
         Button("حذف الملف", systemImage: "trash", role: .destructive) { model.delete(item) }
+    }
+}
+
+/// A folder or a playlist, as one line.
+struct GroupRow: View {
+    let name: String
+    let items: [MediaItem]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Cover(of: items, named: name, corner: 10).frame(width: 56)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.body.weight(.medium)).lineLimit(2)
+                Text(details).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var details: String {
+        if items.isEmpty { return "فارغة" }
+        let heard = items.filter(\.isFinished).count
+        let length = Format.length(items.reduce(0) { $0 + $1.duration })
+        return [Format.files(items.count), heard > 0 ? "سمعت \(heard)" : length].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// The top of the page of a folder or a playlist. `items` must not be empty.
+struct GroupHeader: View {
+    let name: String
+    var author = ""
+    let items: [MediaItem]
+    let play: (MediaItem) -> Void
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Cover(of: items, named: name, corner: 24).frame(width: 180)
+            if !author.isEmpty { Text(author).font(.subheadline).foregroundStyle(.secondary) }
+            GlassEffectContainer(spacing: 12) {
+                HStack(spacing: 12) {
+                    Button { play(next) } label: { label(items.contains(where: \.isStarted) ? "أكمل" : "تشغيل", "play.fill") }
+                        .buttonStyle(.glassProminent)
+                        .accessibilityIdentifier("playAll")
+                    if items.allSatisfy({ $0.mode == .music }) {
+                        Button {
+                            player.setShuffled(true)
+                            items.randomElement().map(play)
+                        } label: { label("عشوائي", "shuffle") }
+                        .buttonStyle(.glass)
+                    }
+                }
+                .controlSize(.large)
+            }
+        }
+        .frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
+    }
+
+    private func label(_ text: String, _ symbol: String) -> some View {
+        HStack(spacing: 8) { Image(systemName: symbol); Text(text) }.fontWeight(.semibold).frame(maxWidth: .infinity)
+    }
+
+    /// The one being listened to, else the first unheard, else the first.
+    private var next: MediaItem {
+        items.filter(\.isStarted).max { ($0.lastPlayedAt ?? .distantPast) < ($1.lastPlayedAt ?? .distantPast) }
+            ?? items.first { !$0.isFinished } ?? items[0]
     }
 }

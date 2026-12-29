@@ -36,7 +36,7 @@ final class Player {
     @ObservationIgnored private var isLoaded = false
     @ObservationIgnored private var history: [String] = []
     /// The whole list the current item was started from, for "repeat all" and undoing shuffle.
-    @ObservationIgnored private var playlist: [String] = []
+    @ObservationIgnored private var wholeList: [String] = []
     @ObservationIgnored private var pausedAt: Date?
     @ObservationIgnored private var lastSave = Date.distantPast
     @ObservationIgnored private var ignoreTimeUntil = Date.distantPast
@@ -66,21 +66,26 @@ final class Player {
 
     // MARK: Starting
 
-    /// Plays an item, with the items after it in `list` lined up to follow.
-    func play(_ item: MediaItem, in list: [MediaItem] = [], from start: Double? = nil) {
+    /// Plays an item, with the items after it in `list` lined up to follow. A playlist always goes on
+    /// to the next one; for a folder of lectures the user can turn that off.
+    func play(_ item: MediaItem, in list: [MediaItem] = [], isPlaylist: Bool = false, from start: Double? = nil) {
         if item.id == currentID, isLoaded {
+            if !list.isEmpty { lineUp(list, after: item, isPlaylist: isPlaylist); saveQueue() }
             if let start { seek(to: start) }
             resume()
             return
         }
         rememberCurrent()
-        list.forEach { if library.items[$0.id] == nil { library.put($0) } }
-        playlist = list.map(\.id)
-        if let index = playlist.firstIndex(of: item.id), item.mode == .music || settings.playsNext {
-            upNext = Array(playlist[(index + 1)...])
-            if isShuffled { upNext = playlist.filter { $0 != item.id }.shuffled() }
-        }
+        lineUp(list, after: item, isPlaylist: isPlaylist)
         begin(item, from: start)
+    }
+
+    private func lineUp(_ list: [MediaItem], after item: MediaItem, isPlaylist: Bool) {
+        list.forEach { if library.items[$0.id] == nil { library.put($0) } }
+        wholeList = list.map(\.id)
+        guard let index = wholeList.firstIndex(of: item.id), item.mode == .music || settings.playsNext || isPlaylist else { return }
+        // The shuffle and repeat buttons only show with music, so they leave everything else alone.
+        upNext = isShuffled && item.mode == .music ? wholeList.filter { $0 != item.id }.shuffled() : Array(wholeList[(index + 1)...])
     }
 
     private func begin(_ item: MediaItem, from start: Double? = nil, autoplay: Bool = true) {
@@ -224,7 +229,7 @@ final class Player {
     func setShuffled(_ on: Bool) {
         isShuffled = on
         if on { upNext.shuffle() }
-        else if let currentID, let index = playlist.firstIndex(of: currentID) { upNext = Array(playlist[(index + 1)...]) }
+        else if let currentID, let index = wholeList.firstIndex(of: currentID) { upNext = Array(wholeList[(index + 1)...]) }
         saveQueue()
     }
 
@@ -247,7 +252,7 @@ final class Player {
         if id == currentID { stop() }
         upNext.removeAll { $0 == id }
         history.removeAll { $0 == id }
-        playlist.removeAll { $0 == id }
+        wholeList.removeAll { $0 == id }
         saveQueue()
     }
 
@@ -375,6 +380,7 @@ final class Player {
     }
 
     private func finished(_ id: String) {
+        let repeatMode = item?.mode == .music ? self.repeatMode : .off
         if repeatMode == .one, sleep.mode != .endOfItem {
             position = 0
             engine.seek(to: 0)
@@ -395,8 +401,8 @@ final class Player {
             endOfQueue()
             return
         }
-        if repeatMode == .all, upNext.isEmpty, playlist.count > 1 {
-            upNext = isShuffled ? playlist.shuffled() : playlist
+        if repeatMode == .all, upNext.isEmpty, wholeList.count > 1 {
+            upNext = isShuffled ? wholeList.shuffled() : wholeList
         }
         if upNext.isEmpty { endOfQueue() } else { advance(autoplay: true) }
     }

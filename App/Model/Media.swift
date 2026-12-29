@@ -71,3 +71,10 @@ struct MediaItem: Codable, Hashable, Identifiable {
 
     static func fileID(_ path: String) -> String { "file:" + path.precomposedStringWithCanonicalMapping.fingerprint }
 }
+
+/// Files in an order the user chose. The files themselves stay where they are.
+struct Playlist: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name = ""
+    var items: [String] = []
+}

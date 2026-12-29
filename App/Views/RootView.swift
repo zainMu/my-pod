@@ -10,6 +10,7 @@ struct RootView: View {
         TabView(selection: $model.tab) {
             Tab("الرئيسية", systemImage: "house.fill", value: AppTab.home) { HomeView() }
             Tab("مكتبتي", systemImage: "folder.fill", value: AppTab.library) { LibraryView() }
+            Tab("قوائم التشغيل", systemImage: "music.note.list", value: AppTab.playlists) { PlaylistsView() }
             Tab("بحث", systemImage: "magnifyingglass", value: AppTab.search, role: .search) { SearchView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -22,6 +23,7 @@ struct RootView: View {
                 .navigationTransition(.zoom(sourceID: "player", in: stage))
         }
         .alert("MY Pod", isPresented: notice, presenting: message) { _ in Button("حسنًا") {} } message: { Text($0) }
+        .modifier(PlaylistNaming(overPlayer: false))
         .preferredColorScheme(model.settings.appearance.scheme)
     }
 

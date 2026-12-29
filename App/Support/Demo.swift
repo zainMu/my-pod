@@ -47,6 +47,10 @@ enum Demo {
             }
             model.library.update(id("كتاب الأيام/الفصل الأول.wav")) { $0.position = 500; $0.lastPlayedAt = .now.addingTimeInterval(-4000) }
             model.library.update(id("مقابلة عن العمل الحر.wav")) { $0.position = 90; $0.lastPlayedAt = .now.addingTimeInterval(-90000) }
+            if !arguments.contains("-empty") {
+                let evening = ["كتاب الأيام/الفصل الثاني.wav", "مقابلة عن العمل الحر.wav", "محاضرات الشبكات/02 طبقات النموذج المرجعي.wav"]
+                model.library.put(Playlist(name: "قبل النوم", items: evening.map(id)))
+            }
             if arguments.contains("-play"), let item = model.library.items[first] {
                 model.play(item, in: model.library.files().filter { $0.collection == item.collection })
             }

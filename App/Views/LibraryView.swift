@@ -27,7 +27,7 @@ struct LibraryView: View {
                 if !folders.isEmpty {
                     Section("المجلدات") {
                         ForEach(folders.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, id: \.self) { name in
-                            NavigationLink(value: FolderRef(name: name, mode: mode)) { FolderRow(name: name, items: folders[name] ?? []) }
+                            NavigationLink(value: FolderRef(name: name, mode: mode)) { GroupRow(name: name, items: folders[name] ?? []) }
                                 .listRowBackground(Color.clear)
                         }
                     }
@@ -97,59 +97,17 @@ struct FolderRef: Hashable {
     var mode: ListenMode
 }
 
-private struct FolderRow: View {
-    let name: String
-    let items: [MediaItem]
-    var body: some View {
-        HStack(spacing: 12) {
-            Cover(items[0], corner: 10).frame(width: 56)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(name).font(.body.weight(.medium)).lineLimit(2)
-                Text(details).font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var details: String {
-        let heard = items.filter(\.isFinished).count
-        let length = Format.length(items.reduce(0) { $0 + $1.duration })
-        return [Format.files(items.count), heard > 0 ? "سمعت \(heard)" : length].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-}
-
 /// A folder of lectures, the parts of a book, or an album.
 private struct FolderView: View {
     let collection: FolderRef
     @Environment(AppModel.self) private var model
     @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
 
     var body: some View {
         let items = library.files(collection.mode).filter { $0.collection == collection.name }
         List {
             if let first = items.first {
-                VStack(spacing: 14) {
-                    Cover(first, corner: 24).frame(width: 180)
-                    if !first.author.isEmpty { Text(first.author).font(.subheadline).foregroundStyle(.secondary) }
-                    GlassEffectContainer(spacing: 12) {
-                        HStack(spacing: 12) {
-                            Button { model.play(next(in: items), in: items) } label: {
-                                HStack(spacing: 8) { Image(systemName: "play.fill"); Text(items.contains(where: \.isStarted) ? "أكمل" : "تشغيل") }.fontWeight(.semibold).frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.glassProminent)
-                            if collection.mode == .music {
-                                Button {
-                                    player.setShuffled(true)
-                                    items.randomElement().map { model.play($0, in: items) }
-                                } label: { HStack(spacing: 8) { Image(systemName: "shuffle"); Text("عشوائي") }.fontWeight(.semibold).frame(maxWidth: .infinity) }
-                                .buttonStyle(.glass)
-                            }
-                        }
-                        .controlSize(.large)
-                    }
-                }
-                .frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                GroupHeader(name: collection.name, author: first.author, items: items) { model.play($0, in: items) }
             }
             ForEach(items) { item in
                 ItemRow(item: item, showsAuthor: false) { model.play(item, in: items) }
@@ -163,17 +121,12 @@ private struct FolderView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Menu("خيارات", systemImage: "ellipsis") {
+                PlaylistMenu(items: items)
                 let other: ListenMode = collection.mode == .podcast ? .music : .podcast
                 Button("نقل المجلد إلى \(other.name)", systemImage: other == .music ? "music.note" : "mic") {
                     items.forEach { library.update($0.id) { $0.mode = other } }
                 }
             }
         }
-    }
-
-    /// The one being listened to, else the first unheard, else the first.
-    private func next(in items: [MediaItem]) -> MediaItem {
-        items.filter(\.isStarted).max { ($0.lastPlayedAt ?? .distantPast) < ($1.lastPlayedAt ?? .distantPast) }
-            ?? items.first { !$0.isFinished } ?? items[0]
     }
 }
