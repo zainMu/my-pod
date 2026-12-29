@@ -4,8 +4,6 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
-    @State private var downloadSize: Int64 = 0
-    @State private var asksToClear = false
 
     var body: some View {
         @Bindable var settings = model.settings
@@ -23,7 +21,7 @@ struct SettingsView: View {
                     Toggle("رجوع ذكي بعد التوقف", isOn: $settings.smartRewind)
                     Toggle("تعزيز الصوت", isOn: $settings.voiceBoost)
                 } footer: {
-                    Text("الرجوع الذكي يعيدك من 3 إلى 30 ثانية حسب مدة التوقف. تعزيز الصوت يرفع التسجيلات الخافتة، ولا يعمل مع يوتيوب.")
+                    Text("الرجوع الذكي يعيدك من 3 إلى 30 ثانية حسب مدة التوقف. تعزيز الصوت يرفع التسجيلات الخافتة.")
                 }
                 Section("مؤقت النوم") {
                     Toggle("خفض الصوت تدريجيًا", isOn: $settings.sleepFade)
@@ -44,20 +42,12 @@ struct SettingsView: View {
                     LabeledContent("اليوم", value: heard(1))
                     LabeledContent("آخر 7 أيام", value: heard(7))
                 }
-                Section("التخزين") {
-                    LabeledContent("الحلقات المحمّلة", value: Format.bytes(downloadSize))
-                    if !library.downloads.isEmpty { Button("حذف كل التنزيلات", role: .destructive) { asksToClear = true } }
-                }
                 Section { LabeledContent("الإصدار", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") }
             }
             .navigationTitle("الإعدادات").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم", systemImage: "checkmark") { dismiss() } } }
             .onChange(of: settings.voiceBoost) { model.applyVoiceBoost() }
             .onChange(of: settings.island) { model.refreshIsland() }
-            .task(id: library.downloads.count) { downloadSize = await Task.detached { Folders.size(of: Folders.downloads) }.value }
-            .confirmationDialog("حذف كل الحلقات المحمّلة؟", isPresented: $asksToClear, titleVisibility: .visible) {
-                Button("حذف", role: .destructive) { library.downloads.forEach { model.downloads.remove($0) } }
-            } message: { Text("يبقى تقدّمك محفوظًا، ويمكنك تنزيلها مجددًا.") }
         }
         .environment(\.layoutDirection, .rightToLeft)
         .preferredColorScheme(settings.appearance.scheme)

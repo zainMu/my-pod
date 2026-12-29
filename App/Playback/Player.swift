@@ -25,15 +25,15 @@ final class Player {
 
     @ObservationIgnored let library: Library
     @ObservationIgnored let settings: AppSettings
-    @ObservationIgnored let audio: PlaybackEngine
-    @ObservationIgnored let youtube: PlaybackEngine
     /// Called when the lock screen and the Dynamic Island need to hear about a change, and every
     /// minute while playing, so that they can tell a silent app from one that is gone.
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var lastAnnouncement = Date.distantPast
     @ObservationIgnored var willPlay: ((MediaItem) -> Void)?
 
-    @ObservationIgnored private var engine: PlaybackEngine?
+    @ObservationIgnored private let engine: PlaybackEngine
+    /// Whether the engine holds the current item. After a launch, a failure or the end of the queue it does not.
+    @ObservationIgnored private var isLoaded = false
     @ObservationIgnored private var history: [String] = []
     /// The whole list the current item was started from, for "repeat all" and undoing shuffle.
     @ObservationIgnored private var playlist: [String] = []
@@ -46,15 +46,13 @@ final class Player {
 
     var item: MediaItem? { currentID.flatMap { library.items[$0] } }
     var chapter: Chapter? { item?.chapter(at: position) }
-    var maxSpeed: Double { item?.isYouTube == true ? youtube.maxSpeed : audio.maxSpeed }
+    var maxSpeed: Double { engine.maxSpeed }
 
-    init(library: Library, settings: AppSettings, audio: PlaybackEngine, youtube: PlaybackEngine) {
+    init(library: Library, settings: AppSettings, engine: PlaybackEngine) {
         self.library = library
         self.settings = settings
-        self.audio = audio
-        self.youtube = youtube
-        audio.onEvent = { [weak self] in self?.handle($0, from: audio) }
-        youtube.onEvent = { [weak self] in self?.handle($0, from: youtube) }
+        self.engine = engine
+        engine.onEvent = { [weak self] in self?.handle($0) }
         shake.onShake = { [weak self] in self?.extendSleep() }
         // Show the last item where it stopped. It loads when the user presses play.
         if let id = library.currentID, let item = library.items[id] {
@@ -70,7 +68,7 @@ final class Player {
 
     /// Plays an item, with the items after it in `list` lined up to follow.
     func play(_ item: MediaItem, in list: [MediaItem] = [], from start: Double? = nil) {
-        if item.id == currentID, engine != nil {
+        if item.id == currentID, isLoaded {
             if let start { seek(to: start) }
             resume()
             return
@@ -93,23 +91,18 @@ final class Player {
         item.position = position
         library.put(item)
 
-        let next = item.isYouTube ? youtube : audio
-        if engine != nil, engine !== next { engine?.unload() }
-        engine = next
         currentID = item.id
         self.position = position
         duration = item.duration
-        speed = min(speed(for: item), next.maxSpeed)
+        speed = speed(for: item)
         pausedAt = nil
         problem = nil
-        // A YouTube video may only start where it can be seen.
-        let canPlay = autoplay && !(item.isYouTube && UIApplication.shared.applicationState == .background)
-        isPlaying = canPlay
+        isPlaying = autoplay
         isResting = false
         ignoreTimeUntil = .distantPast
-        if canPlay { willPlay?(item) }
-        next.load(EngineRequest(url: item.audioURL, videoID: item.videoID, start: position, speed: speed,
-                                isMusic: item.mode == .music, autoplay: canPlay))
+        if autoplay { willPlay?(item) }
+        engine.load(EngineRequest(url: item.url, start: position, speed: speed, isMusic: item.mode == .music, autoplay: autoplay))
+        isLoaded = true
         saveQueue()
         announce()
     }
@@ -125,7 +118,7 @@ final class Player {
     func resume() {
         guard let item else { return }
         problem = nil
-        guard let engine else { begin(item); return }
+        guard isLoaded else { begin(item); return }
         if settings.smartRewind, item.mode == .podcast, let pausedAt {
             let back = SmartRewind.seconds(after: Date.now.timeIntervalSince(pausedAt))
             if back > 0 { seek(to: max(0, position - back)) }
@@ -142,7 +135,7 @@ final class Player {
         guard isPlaying else { return }
         isPlaying = false
         pausedAt = .now
-        engine?.pause()
+        engine.pause()
         rememberCurrent()
         library.saveNow()
         announce()
@@ -151,7 +144,7 @@ final class Player {
     func seek(to time: Double) {
         let target = max(0, duration > 0 ? min(time, duration - 0.5) : time)
         position = target
-        if let engine {
+        if isLoaded {
             ignoreTimeUntil = .now.addingTimeInterval(0.4)
             engine.seek(to: target)
         }
@@ -167,7 +160,7 @@ final class Player {
         guard let item else { return }
         speed = min(max(0.5, (value * 20).rounded() / 20), maxSpeed)
         library.setSpeed(speed, for: item)
-        engine?.setSpeed(speed)
+        engine.setSpeed(speed)
         announce()
     }
 
@@ -188,8 +181,7 @@ final class Player {
     /// Closes the player and forgets what was loaded, keeping its position.
     func stop() {
         rememberCurrent()
-        engine?.unload()
-        engine = nil
+        unload()
         isPlaying = false
         isBuffering = false
         cancelSleep()
@@ -302,7 +294,7 @@ final class Player {
     }
 
     private func sleepChanged() {
-        engine?.setVolume(sleep.volume)
+        engine.setVolume(sleep.volume)
         ticker?.invalidate()
         ticker = nil
         shake.stop()
@@ -322,7 +314,7 @@ final class Player {
         lastTick = .now
         switch sleep.tick(elapsed: elapsed, isPlaying: isPlaying && !isBuffering, position: position) {
         case .none: break
-        case .volume(let volume): engine?.setVolume(volume)
+        case .volume(let volume): engine.setVolume(volume)
         case .stop: fallAsleep()
         }
         if settings.shakeToExtend, sleep.isInLastMinute, isPlaying { shake.start() } else { shake.stop() }
@@ -341,8 +333,13 @@ final class Player {
 
     // MARK: Engine
 
-    private func handle(_ event: EngineEvent, from source: PlaybackEngine) {
-        guard source === engine, let currentID else { return }
+    private func unload() {
+        isLoaded = false
+        engine.unload()
+    }
+
+    private func handle(_ event: EngineEvent) {
+        guard isLoaded, let currentID else { return }
         switch event {
         case .time(let time):
             guard Date.now >= ignoreTimeUntil else { return }
@@ -372,8 +369,7 @@ final class Player {
             problem = message
             rememberCurrent()
             // Load afresh on the next try.
-            engine = nil
-            source.unload()
+            unload()
             announce()
         }
     }
@@ -381,8 +377,8 @@ final class Player {
     private func finished(_ id: String) {
         if repeatMode == .one, sleep.mode != .endOfItem {
             position = 0
-            engine?.seek(to: 0)
-            engine?.play()
+            engine.seek(to: 0)
+            engine.play()
             announce()
             return
         }
@@ -407,8 +403,7 @@ final class Player {
 
     /// Nothing follows. The finished item stays in view, ready to start again.
     private func endOfQueue() {
-        engine?.unload()
-        engine = nil
+        unload()
         isResting = true
         library.saveNow()
         announce()
@@ -420,7 +415,7 @@ final class Player {
     }
 
     func rememberCurrent() {
-        guard let currentID, engine != nil else { return }
+        guard let currentID, isLoaded else { return }
         lastSave = .now
         library.update(currentID) {
             $0.position = position

@@ -12,12 +12,7 @@ final class ArtworkStore {
     func image(_ artwork: Artwork) async -> UIImage? {
         let key = Self.key(artwork)
         if let known = images.object(forKey: key as NSString) { return known }
-        let data: Data?
-        switch artwork {
-        case .stored(let name): data = try? Data(contentsOf: Folders.artwork.appending(path: name))
-        case .remote(let url): data = try? await Web.data(from: url)
-        }
-        guard let data, let image = await Task.detached(operation: { Self.shrink(data, to: 900) }).value else { return nil }
+        guard let data = try? Data(contentsOf: Folders.artwork.appending(path: key)), let image = await Task.detached(operation: { Self.shrink(data, to: 900) }).value else { return nil }
         images.setObject(image, forKey: key as NSString)
         return image
     }
@@ -43,10 +38,7 @@ final class ArtworkStore {
     }
 
     private static func key(_ artwork: Artwork) -> String {
-        switch artwork {
-        case .stored(let name): name
-        case .remote(let url): url.absoluteString
-        }
+        switch artwork { case .stored(let name): name }
     }
 
     nonisolated static func shrink(_ data: Data, to side: Int) -> UIImage? {

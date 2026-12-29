@@ -23,14 +23,7 @@ struct HomeView: View {
                             }
                         }
                     }
-                    let news = latest
-                    if !news.isEmpty {
-                        VStack(spacing: 14) {
-                            SectionTitle("أحدث الحلقات")
-                            ForEach(news) { item in ItemRow(item: item) { model.play(item) } }
-                        }
-                    }
-                    if started.isEmpty && news.isEmpty { StartCard() }
+                    if started.isEmpty { StartCard() }
                 }
                 .padding(.horizontal, 20).padding(.bottom, 24)
             }
@@ -43,16 +36,6 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showsSettings) { SettingsView() }
         }
-    }
-
-    /// The newest unheard episode of each followed show.
-    private var latest: [MediaItem] {
-        library.shows.compactMap { show in
-            show.episodes.first.flatMap { library.item(for: $0, of: show) }
-        }
-        .filter { !$0.isFinished && !$0.isStarted }
-        .sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
-        .prefix(8).map { $0 }
     }
 }
 
@@ -118,26 +101,19 @@ private struct SleptCard: View {
     }
 }
 
-/// First launch: what the user can put in.
+/// Shown while nothing is under way: the way to the user's files.
 private struct StartCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(Library.self) private var library
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("ابدأ بإضافة ما تسمعه").font(.title2.bold())
-            choice("ملفات صوت من الهاتف", "محاضرات وكتب مسموعة وتسجيلات", "folder.fill", .library)
-            choice("بودكاست", "ابحث واشترك ونزّل الحلقات", "mic.fill", .podcasts)
-            choice("فيديو أو قناة يوتيوب", "الصق الرابط واستمع", "play.rectangle.fill", .youtube)
-        }
-    }
-
-    private func choice(_ title: String, _ details: String, _ symbol: String, _ tab: AppTab) -> some View {
-        Button { model.tab = tab } label: {
+        let count = library.items.count
+        Button { model.tab = .library } label: {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.title2).foregroundStyle(.tint).frame(width: 40)
+                Image(systemName: "folder.fill").font(.title2).foregroundStyle(.tint).frame(width: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline)
-                    Text(details).font(.subheadline).foregroundStyle(.secondary)
+                    Text(count == 0 ? "أضف ملفاتك الصوتية" : "اختر ما تسمعه").font(.headline)
+                    Text(count == 0 ? "محاضرات وكتب مسموعة وتسجيلات" : "في مكتبتك \(Format.files(count))").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
@@ -146,5 +122,6 @@ private struct StartCard: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
+        .accessibilityIdentifier("start")
     }
 }

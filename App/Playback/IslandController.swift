@@ -28,7 +28,7 @@ final class IslandController {
     }
 
     func update() {
-        guard let item = player.item, wantsCard(for: item) else { end(); return }
+        guard let item = player.item, wantsCard else { end(); return }
         if coverFor != item.id { loadCover(of: item) }
         let state = cardState(for: item)
         // The player reports every minute. When that stops, the app was closed or crashed, and the card shows a pause.
@@ -42,9 +42,7 @@ final class IslandController {
         }
     }
 
-    private func wantsCard(for item: MediaItem) -> Bool {
-        // A YouTube video pauses when the app closes, so there is nothing to control from outside.
-        guard !item.isYouTube else { return false }
+    private var wantsCard: Bool {
         switch player.settings.island {
         case .playing: return player.isPlaying || (activity != nil && !player.isResting)
         case .sleepOnly: return player.sleep.isActive

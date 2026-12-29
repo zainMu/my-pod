@@ -42,15 +42,10 @@ struct LibraryView: View {
                         }
                     }
                 }
-                if !library.downloads.isEmpty, mode == .podcast {
-                    Section("حلقات محمّلة") {
-                        ForEach(library.downloads) { item in ItemRow(item: item) { model.play(item) }.listRowBackground(Color.clear) }
-                    }
-                }
             }
             .listStyle(.plain)
             .overlay {
-                if files.isEmpty, mode == .music || library.downloads.isEmpty {
+                if files.isEmpty {
                     ContentUnavailableView {
                         Label(mode == .podcast ? "لا ملفات بعد" : "لا موسيقى بعد", systemImage: mode == .podcast ? "waveform" : "music.note")
                     } description: {

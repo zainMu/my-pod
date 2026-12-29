@@ -49,13 +49,12 @@ final class FileLibrary {
     }
 
     func delete(_ item: MediaItem) {
-        guard let path = item.filePath else { return }
-        try? FileManager.default.removeItem(at: root.appending(path: path))
+        try? FileManager.default.removeItem(at: root.appending(path: item.path))
         if case .stored(let name) = item.artwork, !library.items.values.contains(where: { $0.id != item.id && $0.artwork == item.artwork }) {
             try? FileManager.default.removeItem(at: Folders.artwork.appending(path: name))
         }
         library.forget(item.id)
-        removeEmptyFolder(of: path)
+        removeEmptyFolder(of: item.path)
     }
 
     private func removeEmptyFolder(of path: String) {

@@ -12,7 +12,6 @@ struct MyPodApp: App {
                 .environment(delegate.model.player)
                 .environment(delegate.model.library)
                 .environment(delegate.model.settings)
-                .environment(delegate.model.downloads)
                 .environment(\.locale, Format.locale)
                 .environment(\.layoutDirection, .rightToLeft)
                 .onOpenURL { delegate.model.open($0) }
@@ -37,9 +36,5 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, willFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         _ = model
         return true
-    }
-
-    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
-        model.downloads.whenDone = completionHandler
     }
 }

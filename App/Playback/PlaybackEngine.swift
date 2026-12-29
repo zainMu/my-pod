@@ -10,15 +10,14 @@ enum EngineEvent: Equatable {
 }
 
 struct EngineRequest {
-    var url: URL?
-    var videoID: String?
+    var url: URL
     var start: Double = 0
     var speed: Double = 1
     var isMusic = false
     var autoplay = true
 }
 
-/// Something that can play: `AudioEngine` for sound, `YouTubeEngine` for videos.
+/// What `Player` tells to play: `AudioEngine`, or a stand-in when testing.
 @MainActor
 protocol PlaybackEngine: AnyObject {
     var onEvent: ((EngineEvent) -> Void)? { get set }

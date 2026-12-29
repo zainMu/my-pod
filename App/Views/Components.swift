@@ -43,12 +43,6 @@ struct Cover: View {
         self.corner = corner
     }
 
-    init(url: URL?, seed: String, corner: CGFloat = 12) {
-        artwork = url.map(Artwork.remote)
-        self.seed = seed
-        self.corner = corner
-    }
-
     var body: some View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
@@ -151,7 +145,6 @@ struct ItemRow: View {
     var showsAuthor = true
     let play: () -> Void
     @Environment(Player.self) private var player
-    @Environment(Downloader.self) private var downloads
 
     var body: some View {
         HStack(spacing: 12) {
@@ -164,7 +157,6 @@ struct ItemRow: View {
                         HStack(spacing: 5) {
                             if player.currentID == item.id { PlayingMark(isPlaying: player.isPlaying) }
                             if item.isFinished { Image(systemName: "checkmark.circle.fill").accessibilityLabel("مكتمل") }
-                            if item.download != nil { Image(systemName: "arrow.down.circle.fill").accessibilityLabel("محمّل") }
                             Text(details).lineLimit(1)
                         }
                         .font(.footnote).foregroundStyle(.secondary)
@@ -175,17 +167,6 @@ struct ItemRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            if let share = downloads.progress[item.id] {
-                Button { downloads.cancel(item.id) } label: {
-                    ZStack {
-                        Circle().stroke(.primary.opacity(0.14), lineWidth: 3)
-                        Circle().trim(from: 0, to: max(0.03, share)).stroke(.tint, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
-                        Image(systemName: "stop.fill").font(.system(size: 9)).foregroundStyle(.tint)
-                    }
-                    .frame(width: 26, height: 26).frame(width: 36, height: 44).contentShape(.rect)
-                }
-                .buttonStyle(.plain).accessibilityLabel("إلغاء التنزيل")
-            }
             Menu { ItemActions(item: item) } label: {
                 Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(.rect)
             }
@@ -196,8 +177,7 @@ struct ItemRow: View {
 
     private var details: String {
         var parts: [String] = []
-        if let date = item.publishedAt { parts.append(Format.day(date)) }
-        else if showsAuthor, !item.author.isEmpty { parts.append(item.author) }
+        if showsAuthor, !item.author.isEmpty { parts.append(item.author) }
         if item.isStarted, item.duration > 0 { parts.append("بقي \(Format.length(item.duration - item.position))") }
         else if item.duration > 0 { parts.append(item.mode == .music ? Format.clock(item.duration) : Format.length(item.duration)) }
         return parts.joined(separator: " · ")
@@ -210,7 +190,6 @@ struct ItemActions: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
-    @Environment(Downloader.self) private var downloads
 
     var body: some View {
         Button("تشغيل بعد الحالي", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(item) }
@@ -218,42 +197,13 @@ struct ItemActions: View {
         Divider()
         if item.mode == .podcast {
             Button(item.isFinished ? "وضع علامة غير مسموع" : "وضع علامة مسموع", systemImage: item.isFinished ? "circle" : "checkmark.circle") {
-                if library.items[item.id] == nil { library.put(item) }
                 library.update(item.id) { $0.isFinished.toggle(); $0.position = 0 }
             }
         }
-        if case .stream = item.source {
-            if item.download != nil {
-                Button("حذف التنزيل", systemImage: "arrow.down.circle.badge.xmark") { downloads.remove(item) }
-            } else if downloads.progress[item.id] == nil {
-                Button("تنزيل", systemImage: "arrow.down.circle") { downloads.start(item) }
-            }
-        }
-        if item.isFile {
-            let other: ListenMode = item.mode == .podcast ? .music : .podcast
-            Button("نقل إلى \(other.name)", systemImage: other == .music ? "music.note" : "mic") { library.update(item.id) { $0.mode = other } }
-        }
-        if let id = item.videoID, let url = URL(string: "https://youtu.be/\(id)") { ShareLink("مشاركة", item: url) }
-        if item.isFile, let url = item.audioURL { ShareLink("مشاركة", item: url) }
-        if item.isFile || (item.isYouTube && item.showID == nil) {
-            Divider()
-            Button(item.isFile ? "حذف الملف" : "إزالة من القائمة", systemImage: "trash", role: .destructive) { model.delete(item) }
-        }
-    }
-}
-
-struct ShowTile: View {
-    let title: String
-    let author: String
-    let artworkURL: URL?
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Cover(url: artworkURL, seed: title, corner: 18)
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(author).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .multilineTextAlignment(.leading)
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
+        let other: ListenMode = item.mode == .podcast ? .music : .podcast
+        Button("نقل إلى \(other.name)", systemImage: other == .music ? "music.note" : "mic") { library.update(item.id) { $0.mode = other } }
+        ShareLink("مشاركة", item: item.url)
+        Divider()
+        Button("حذف الملف", systemImage: "trash", role: .destructive) { model.delete(item) }
     }
 }

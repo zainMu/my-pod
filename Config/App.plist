@@ -23,16 +23,6 @@
 	<dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array><string>UIInterfaceOrientationPortrait</string></array>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>لتشغيل البودكاست من جهاز على شبكتك المنزلية.</string>
-	<!-- Many podcast hosts still serve their audio over plain http. -->
-	<key>NSAppTransportSecurity</key>
-	<dict><key>NSAllowsArbitraryLoads</key><true/></dict>
-	<key>CFBundleURLTypes</key>
-	<array><dict>
-		<key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-		<key>CFBundleURLSchemes</key><array><string>mypod</string></array>
-	</dict></array>
 	<key>CFBundleDocumentTypes</key>
 	<array><dict>
 		<key>CFBundleTypeName</key><string>Audio</string>

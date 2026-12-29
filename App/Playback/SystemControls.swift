@@ -27,10 +27,8 @@ final class SystemControls {
 
     func prepareSession(for item: MediaItem) {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: item.mode == .podcast && !item.isYouTube ? .spokenAudio : .default)
+        try? session.setCategory(.playback, mode: item.mode == .podcast ? .spokenAudio : .default)
         try? session.setActive(true)
-        // YouTube only plays while its video is on screen, so the phone must not lock by itself.
-        UIApplication.shared.isIdleTimerDisabled = item.isYouTube
     }
 
     private func interrupted(_ kind: UInt?, _ options: UInt) {
@@ -72,9 +70,7 @@ final class SystemControls {
 
     func update() {
         let info = MPNowPlayingInfoCenter.default()
-        if !player.isPlaying { UIApplication.shared.isIdleTimerDisabled = false }
-        // While a video plays, its own player fills in the lock screen.
-        guard let item = player.item, !item.isYouTube else {
+        guard let item = player.item else {
             info.nowPlayingInfo = nil
             return
         }

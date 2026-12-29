@@ -151,15 +151,13 @@ struct SpeedPanel: View {
                     }
                 }
                 .environment(\.layoutDirection, .leftToRight)
-                if player.item?.isYouTube != true {
-                    Toggle(isOn: $settings.voiceBoost) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("تعزيز الصوت")
-                            Text("للتسجيلات الخافتة").font(.footnote).foregroundStyle(.secondary)
-                        }
+                Toggle(isOn: $settings.voiceBoost) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("تعزيز الصوت")
+                        Text("للتسجيلات الخافتة").font(.footnote).foregroundStyle(.secondary)
                     }
-                    .onChange(of: settings.voiceBoost) { model.applyVoiceBoost() }
                 }
+                .onChange(of: settings.voiceBoost) { model.applyVoiceBoost() }
                 Text(scope).font(.footnote).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             }
@@ -220,7 +218,7 @@ struct ListsPanel: View {
     private var empty: (String, String, String)? {
         switch page {
         case .queue where player.queue.isEmpty: ("لا شيء في الانتظار", "text.append", "من قائمة أي مقطع، اختر «إضافة إلى الانتظار».")
-        case .chapters where player.item?.chapters.isEmpty != false: ("لا فصول في هذا المقطع", "list.number", "تظهر الفصول عندما يحتوي الملف أو وصف الحلقة عليها.")
+        case .chapters where player.item?.chapters.isEmpty != false: ("لا فصول في هذا المقطع", "list.number", "تظهر الفصول عندما يحتوي الملف عليها.")
         case .bookmarks where player.item?.bookmarks.isEmpty != false: ("لا علامات بعد", "bookmark", "اضغط زر العلامة في المشغّل لحفظ اللحظة التي تسمعها.")
         default: nil
         }

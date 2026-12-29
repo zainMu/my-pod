@@ -3,7 +3,6 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
-    @Environment(Downloader.self) private var downloads
     @Namespace private var stage
 
     var body: some View {
@@ -11,17 +10,12 @@ struct RootView: View {
         TabView(selection: $model.tab) {
             Tab("الرئيسية", systemImage: "house.fill", value: AppTab.home) { HomeView() }
             Tab("مكتبتي", systemImage: "folder.fill", value: AppTab.library) { LibraryView() }
-            Tab("بودكاست", systemImage: "mic.fill", value: AppTab.podcasts) { PodcastsView() }
-            Tab("يوتيوب", systemImage: "play.rectangle.fill", value: AppTab.youtube) { YouTubeView() }
             Tab("بحث", systemImage: "magnifyingglass", value: AppTab.search, role: .search) { SearchView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewBottomAccessory {
             MiniPlayer()
                 .matchedTransitionSource(id: "player", in: stage)
-        }
-        .overlay {
-            if player.item?.isYouTube == true, !model.isPlayerShown { FloatingVideo() }
         }
         .fullScreenCover(isPresented: $model.isPlayerShown) {
             PlayerView()
@@ -32,12 +26,12 @@ struct RootView: View {
     }
 
     /// Whatever needs saying, from any part of the app.
-    private var message: String? { model.notice ?? player.problem ?? downloads.problem }
+    private var message: String? { model.notice ?? player.problem }
 
     private var notice: Binding<Bool> {
         // The full player shows playback problems itself.
         Binding { message != nil && !model.isPlayerShown } set: { shown in
-            if !shown { model.notice = nil; player.problem = nil; downloads.problem = nil }
+            if !shown { model.notice = nil; player.problem = nil }
         }
     }
 }

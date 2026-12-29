@@ -14,7 +14,6 @@ enum Format {
     static func minutes(_ n: Int) -> String { count(n, one: "دقيقة", two: "دقيقتان", few: "دقائق", many: "دقيقة") }
     static func hours(_ n: Int) -> String { count(n, one: "ساعة", two: "ساعتان", few: "ساعات", many: "ساعة") }
     static func files(_ n: Int) -> String { count(n, one: "ملف", two: "ملفان", few: "ملفات", many: "ملفًا") }
-    static func episodes(_ n: Int) -> String { count(n, one: "حلقة", two: "حلقتان", few: "حلقات", many: "حلقة") }
 
     static func count(_ n: Int, one: String, two: String, few: String, many: String) -> String {
         switch n {
@@ -36,18 +35,6 @@ enum Format {
         let text = String(format: "%.2f", value)
         let short = text.hasSuffix("00") ? String(text.dropLast(3)) : text.hasSuffix("0") ? String(text.dropLast()) : text
         return short + "×"
-    }
-
-    static func day(_ date: Date) -> String {
-        if Calendar.current.isDateInToday(date) { return "اليوم" }
-        if Calendar.current.isDateInYesterday(date) { return "أمس" }
-        let sameYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
-        let style = Date.FormatStyle(locale: locale).day().month(.wide)
-        return date.formatted(sameYear ? style : style.year())
-    }
-
-    static func bytes(_ count: Int64) -> String {
-        count.formatted(.byteCount(style: .file).locale(locale))
     }
 }
 

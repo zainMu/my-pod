@@ -9,7 +9,6 @@ struct PlayerView: View {
     @State private var panel: Panel?
     @State private var palette: Palette?
     @State private var bookmarks = 0
-    @State private var dimmer = ScreenDimmer()
 
     var body: some View {
         ZStack {
@@ -50,8 +49,6 @@ struct PlayerView: View {
             guard let item = player.item else { model.isPlayerShown = false; return }
             palette = await ArtworkStore.shared.palette(for: item)
         }
-        .onChange(of: player.isPlaying) { if !player.isPlaying { dimmer.restore() } }
-        .onDisappear { dimmer.restore() }
         .sensoryFeedback(.success, trigger: bookmarks)
     }
 
@@ -68,23 +65,12 @@ struct PlayerView: View {
         .padding(.top, 6)
     }
 
-    @ViewBuilder private func picture(_ item: MediaItem) -> some View {
-        if item.isYouTube {
-            VStack(spacing: 14) {
-                // Nothing may cover the video or its controls.
-                VideoFrame(engine: model.videoEngine).aspectRatio(16 / 9, contentMode: .fit).frame(minHeight: 200)
-                    .clipShape(.rect(cornerRadius: 18, style: .continuous))
-                    .padding(.horizontal, -12)
-                Button(dimmer.isDimmed ? "إعادة السطوع" : "تعتيم الشاشة", systemImage: dimmer.isDimmed ? "sun.max.fill" : "moon.fill") { dimmer.toggle() }
-                    .buttonStyle(.glass)
-            }
-        } else {
-            Cover(item, corner: 32)
-                .shadow(color: .black.opacity(0.35), radius: 30, y: 16)
-                .scaleEffect(player.isPlaying ? 1 : 0.86)
-                .animation(.spring(duration: 0.5, bounce: 0.25), value: player.isPlaying)
-                .layoutPriority(-1)
-        }
+    private func picture(_ item: MediaItem) -> some View {
+        Cover(item, corner: 32)
+            .shadow(color: .black.opacity(0.35), radius: 30, y: 16)
+            .scaleEffect(player.isPlaying ? 1 : 0.86)
+            .animation(.spring(duration: 0.5, bounce: 0.25), value: player.isPlaying)
+            .layoutPriority(-1)
     }
 
     private func titles(_ item: MediaItem) -> some View {
@@ -272,33 +258,4 @@ private struct RoutePicker: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: AVRoutePickerView, context: Context) {}
-}
-
-/// Turns the screen right down while a video plays, without covering the video.
-@MainActor @Observable
-final class ScreenDimmer {
-    private(set) var isDimmed = false
-    @ObservationIgnored private var earlier: CGFloat = 0.5
-
-    private var screen: UIScreen? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first }
-
-    init() {
-        // Leaving the app must never leave the phone dark.
-        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.restore() }
-        }
-    }
-
-    func toggle() {
-        guard !isDimmed, let screen else { restore(); return }
-        earlier = screen.brightness
-        screen.brightness = 0
-        isDimmed = true
-    }
-
-    func restore() {
-        guard isDimmed else { return }
-        screen?.brightness = earlier
-        isDimmed = false
-    }
 }

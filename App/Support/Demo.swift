@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 enum Demo {
     private static let arguments = ProcessInfo.processInfo.arguments
-    /// What follows a launch argument, such as the link in `-search <link>`.
+    /// What follows a launch argument, such as the minutes in `-sleep <minutes>`.
     static func value(_ name: String) -> String? {
         guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
         return arguments[index + 1]
@@ -18,8 +18,8 @@ enum Demo {
                 try? FileManager.default.removeItem(at: url)
             }
         }
-        for folder in [Folders.downloads, Folders.artwork] { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-        let samples: [(String, Double)] = [
+        try? FileManager.default.createDirectory(at: Folders.artwork, withIntermediateDirectories: true)
+        let samples: [(String, Double)] = arguments.contains("-empty") ? [] : [
             ("محاضرات الشبكات/01 مقدمة في الشبكات.wav", 900), ("محاضرات الشبكات/02 طبقات النموذج المرجعي.wav", 780),
             ("محاضرات الشبكات/03 العناوين والتوجيه.wav", 660), ("كتاب الأيام/الفصل الأول.wav", 840), ("كتاب الأيام/الفصل الثاني.wav", 720),
             ("مقابلة عن العمل الحر.wav", 600), ("ملاحظات اجتماع الثلاثاء.wav", 420),
@@ -51,7 +51,6 @@ enum Demo {
                 model.play(item, in: model.library.files().filter { $0.collection == item.collection })
             }
             if let minutes = value("-sleep").flatMap(Double.init) { model.player.startSleep(minutes: minutes) }
-            if let link = value("-search") { model.tab = .search; model.pendingSearch = link }
         }
     }
 }

@@ -21,7 +21,7 @@ private final class FakeEngine: PlaybackEngine {
 
 @MainActor
 struct PlayerTests {
-    private let audio = FakeEngine(), video = FakeEngine()
+    private let audio = FakeEngine()
     private let library: Library, player: Player, settings: AppSettings
     private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
 
@@ -29,11 +29,11 @@ struct PlayerTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         library = Library(folder: folder)
         settings = AppSettings(store: UserDefaults(suiteName: UUID().uuidString)!)
-        player = Player(library: library, settings: settings, audio: audio, youtube: video)
+        player = Player(library: library, settings: settings, engine: audio)
     }
 
     private func item(_ name: String, _ mode: ListenMode = .podcast, position: Double = 0) -> MediaItem {
-        MediaItem(id: name, title: name, source: .stream(url: URL(string: "https://a.example/\(name).mp3")!), mode: mode, duration: 600, position: position)
+        MediaItem(id: name, title: name, source: .file(path: "\(name).mp3"), mode: mode, duration: 600, position: position)
     }
 
     @Test func podcastsResumeAndMusicStartsOver() {
@@ -54,7 +54,7 @@ struct PlayerTests {
         let again = Library(folder: folder)
         #expect(again.items["a"]?.position == 42)
         #expect(again.currentID == "a")
-        let restored = Player(library: again, settings: settings, audio: FakeEngine(), youtube: FakeEngine())
+        let restored = Player(library: again, settings: settings, engine: FakeEngine())
         #expect(restored.position == 42)
         #expect(!restored.isPlaying)
     }
@@ -88,27 +88,15 @@ struct PlayerTests {
         #expect(player.currentID == "a")
     }
 
-    @Test func speedIsKeptPerShow() {
+    @Test func speedIsKeptPerFolder() {
         var first = item("a"), second = item("b"), other = item("c")
-        first.showID = "s"; second.showID = "s"; other.showID = "t"
+        first.collection = "s"; second.collection = "s"; other.collection = "t"
         player.play(first)
         player.setSpeed(1.5)
         player.play(second)
         #expect(player.speed == 1.5)
         player.play(other)
         #expect(player.speed == 1)
-    }
-
-    @Test func videosUseTheirOwnEngine() {
-        player.play(item("a"))
-        player.setSpeed(3)
-        let clip = MediaItem(id: "yt:x", title: "x", source: .youtube(videoID: "dQw4w9WgXcQ"))
-        player.play(clip)
-        #expect(audio.calls.last == "unload")
-        #expect(video.requests.last?.videoID == "dQw4w9WgXcQ")
-        // Late news from the engine that was left must not count.
-        audio.onEvent?(.time(300))
-        #expect(player.position == 0)
     }
 
     @Test func sleepTimerPausesAndRemembers() async throws {
@@ -142,6 +130,16 @@ struct PlayerTests {
         #expect(audio.requests.count == 2)
         #expect(audio.requests.last?.start == 50)
         #expect(player.problem == nil)
+    }
+
+    /// The engine is still finishing its work when a file ends or fails.
+    @Test func ignoresLateNews() {
+        player.play(item("a", position: 50))
+        audio.onEvent?(.failed("x"))
+        audio.onEvent?(.time(300))
+        audio.onEvent?(.playing(true))
+        #expect(player.position == 50)
+        #expect(!player.isPlaying)
     }
 
     @Test func deletingWhatPlays() {
@@ -310,6 +308,42 @@ struct LibraryTests {
     ] as [([String], String?)])
     func namesAFolder(files: [String], name: String?) {
         #expect(FileLibrary.sharedName(of: files) == name)
+    }
+
+    /// What version 1.0 saved, with a file, a downloaded episode, another episode and a video.
+    @Test func keepsTheFilesOfTheFirstVersion() async throws {
+        let docs = folder.appending(path: "docs"), downloads = folder.appending(path: "Downloads")
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        try Tone.wav(seconds: 1).write(to: docs.appending(path: "خطبة.wav"))
+        try Tone.wav(seconds: 1).write(to: downloads.appending(path: "ab12.wav"))
+        try Data("[]".utf8).write(to: folder.appending(path: "shows.json"))
+        let mine = MediaItem.fileID("خطبة.wav")
+        func saved(_ id: String, _ title: String, _ more: String) -> String {
+            """
+            "\(id)":{"id":"\(id)","title":"\(title)","author":"","mode":"podcast","duration":600,"position":42.5,"isFinished":false,
+            "addedAt":820000000.25,"summary":"","chapters":[],"bookmarks":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","time":7,"note":"مهم","createdAt":820000000}],\(more)}
+            """
+        }
+        let items = [
+            saved(mine, "خطبة", #""collection":"","source":{"file":{"path":"خطبة.wav"}}"#),
+            saved("ep:1", "حلقة 1/2", ##""collection":"فنجان","showID":"f","download":"ab12.wav","artwork":{"remote":{"_0":"https://a.example/a.jpg"}},"source":{"stream":{"url":"https://a.example/1.wav"}}"##),
+            saved("ep:2", "حلقة 3", #""collection":"فنجان","showID":"f","source":{"stream":{"url":"https://a.example/2.wav"}}"#),
+            saved("yt:x", "فيديو", #""collection":"","source":{"youtube":{"videoID":"x"}}"#),
+        ]
+        try Data(#"{"items":{\#(items.joined(separator: ","))},"speeds":{"فنجان":1.5},"upNext":["ep:2"],"currentID":"yt:x","listening":{"2026-12-28":60}}"#.utf8)
+            .write(to: folder.appending(path: "library.json"))
+
+        OldVersion.clean(folder, movingInto: docs)
+        let library = Library(folder: folder)
+        #expect(library.files().map(\.path) == ["فنجان/حلقة 1-2.wav", "خطبة.wav"].sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+        #expect(library.files().allSatisfy { $0.position == 42.5 && $0.bookmarks.first?.note == "مهم" })
+        #expect(library.listened(lastDays: 1, before: Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 28))!) == 60)
+        // The files are where the library says, so a look through the folder changes nothing.
+        await FileLibrary(library: library, root: docs).rescan()
+        #expect(library.files().count == 2)
+        #expect(library.files().allSatisfy { $0.position == 42.5 })
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(Set(left) == ["docs", "library.json"])
     }
 
     @Test func readsTheSignature() {

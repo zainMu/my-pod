@@ -101,21 +101,35 @@ final class ListeningTests: ScreenTests {
     }
 }
 
-final class OnlineTests: ScreenTests {
-    func testPodcasts() {
-        launch()
-        tab("بودكاست"); sleep(8)
-        picture("13-podcasts")
-        let first = app.scrollViews.buttons.firstMatch
-        guard first.waitForExistence(timeout: 20) else { return XCTFail("no podcasts") }
-        first.tap(); sleep(8)
-        picture("14-show")
+final class PageTests: ScreenTests {
+    func testFirstLaunch() {
+        launch("-empty")
+        let start = app.buttons["start"]
+        XCTAssert(start.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.tabBars.buttons["بودكاست"].exists)
+        XCTAssertFalse(app.tabBars.buttons["يوتيوب"].exists)
+        sleep(1); picture("13-first")
+        start.tap()
+        XCTAssert(app.buttons["اختيار ملفات"].waitForExistence(timeout: 8))
+        sleep(1); picture("14-empty")
     }
 
-    func testSettingsAndLight() {
+    func testSettings() {
         launch()
         app.buttons["الإعدادات"].firstMatch.tap(); sleep(1)
         picture("15-settings")
+    }
+
+    func testSearch() {
+        launch()
+        app.tabBars.buttons["بحث"].firstMatch.tap()
+        let field = app.searchFields.firstMatch
+        XCTAssert(field.waitForExistence(timeout: 8))
+        picture("16-search")
+        field.tap()
+        field.typeText("الأيام")
+        XCTAssert(app.staticTexts["الفصل الثاني"].waitForExistence(timeout: 8), "the files of a folder must be found by its name")
+        sleep(1); picture("17-found")
     }
 }
 
@@ -168,47 +182,5 @@ final class FilesTests: ScreenTests {
         XCTAssert(entry("01 - نظرية").waitForExistence(timeout: 30))
         picture("27-folder")
         finish("28-added")
-    }
-}
-
-final class YouTubeTests: ScreenTests {
-    func testYouTube() {
-        launch("-search", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-        let link = app.buttons["playLink"].firstMatch
-        XCTAssert(link.waitForExistence(timeout: 15))
-        picture("16-link")
-        link.tap()
-        XCTAssert(app.buttons["closePlayer"].waitForExistence(timeout: 8), "the player must open without waiting for YouTube")
-        sleep(14)
-        picture("17-video")
-        closePlayer()
-        sleep(1); picture("18-floating")
-        // An open search hides the other tabs behind the home button.
-        app.buttons["الرئيسية"].firstMatch.tap(); sleep(1)
-        tab("يوتيوب"); sleep(2)
-        picture("19-youtube")
-    }
-
-    /// A video picked on the YouTube site inside the app.
-    func testPickingFromTheSite() {
-        launch("-site", "https://m.youtube.com/watch?v=dQw4w9WgXcQ")
-        XCTAssert(app.tabBars.buttons["يوتيوب"].waitForExistence(timeout: 15))
-        tab("يوتيوب")
-        app.buttons["تصفّح يوتيوب"].firstMatch.tap()
-        let pick = app.buttons["استمع في MY Pod"].firstMatch
-        XCTAssert(pick.waitForExistence(timeout: 30))
-        XCTAssert(app.webViews.links.firstMatch.waitForExistence(timeout: 60), "the site must show")
-        sleep(3); picture("23-site")
-        pick.tap()
-        XCTAssert(app.buttons["closePlayer"].waitForExistence(timeout: 10), "the player must open after the site closes")
-        sleep(5); picture("24-picked")
-    }
-
-    func testChannel() {
-        launch("-search", "@TED")
-        let link = app.buttons["فتح القناة أو القائمة"].firstMatch
-        XCTAssert(link.waitForExistence(timeout: 15))
-        link.tap(); sleep(10)
-        picture("20-channel")
     }
 }

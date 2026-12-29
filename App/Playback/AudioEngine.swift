@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// Plays files, streams and downloaded episodes, also with the screen locked.
+/// Plays files, also with the screen locked.
 @MainActor
 final class AudioEngine: NSObject, PlaybackEngine {
     var onEvent: ((EngineEvent) -> Void)?
@@ -34,11 +34,10 @@ final class AudioEngine: NSObject, PlaybackEngine {
     }
 
     func load(_ request: EngineRequest) {
-        guard let url = request.url else { onEvent?(.failed("لا يوجد ملف صوت لهذا المقطع.")); return }
         speed = request.speed
         wantsPlay = request.autoplay
         pendingStart = request.start
-        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: url.isFileURL])
+        let asset = AVURLAsset(url: request.url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = request.isMusic ? .spectral : .timeDomain
         statusWatch = item.observe(\.status) { [weak self, weak item] _, _ in
@@ -153,7 +152,7 @@ final class AudioEngine: NSObject, PlaybackEngine {
 
     private static func explain(_ error: Error?) -> String {
         guard let error = error as NSError? else { return "تعذّر تشغيل هذا المقطع." }
-        if error.domain == NSURLErrorDomain { return "تعذّر الاتصال. تحقّق من الإنترنت ثم حاول مجددًا." }
+        if error.domain == NSURLErrorDomain, error.code == NSURLErrorFileDoesNotExist { return "لم يعد هذا الملف موجودًا." }
         if error.domain == AVFoundationErrorDomain,
            [AVError.fileFormatNotRecognized.rawValue, AVError.decoderNotFound.rawValue].contains(error.code) {
             return "صيغة هذا الملف غير مدعومة على iPhone."
